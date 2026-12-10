@@ -1,0 +1,101 @@
+@page {
+  size: 200mm 233mm;
+  margin: 18mm 14mm 17mm 15mm;
+}
+
+html {
+  background: #FCFBF7;
+}
+
+body {
+  font-family: "Source Serif 4", "Georgia", "Times New Roman", serif;
+  font-size: 10.5pt;
+  line-height: 15pt;
+  color: #171717;
+  background: #FCFBF7;
+  max-width: 68ch;
+  margin: 0 auto;
+  padding: 2rem 1.5rem 4rem;
+}
+
+h1, h2, h3 {
+  font-family: "Cormorant Garamond", "Georgia", serif;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  page-break-after: avoid;
+}
+
+h1 {
+  font-size: 22pt;
+  border-bottom: 1px solid #C92A22;
+  padding-bottom: 0.35em;
+  color: #171717;
+}
+
+h2 {
+  font-size: 14pt;
+  margin-top: 2em;
+  border-bottom: 0.5pt solid #C92A22;
+  padding-bottom: 0.2em;
+}
+
+h3 {
+  font-size: 12pt;
+}
+
+a { color: #C92A22; }
+
+blockquote {
+  color: #666666;
+  border: none;
+  margin-left: 0;
+  padding-left: 1em;
+  font-size: 9.5pt;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 10pt;
+}
+
+th, td {
+  text-align: left;
+  padding: 0.3em 0.6em 0.3em 0;
+  border-bottom: 0.4pt solid #C9C6BF;
+}
+
+code, pre {
+  font-family: "IBM Plex Mono", "Source Code Pro", ui-monospace, monospace;
+  font-size: 9pt;
+}
+
+pre.transcript {
+  background: #F4F1EA;
+  border: 0.6pt solid #C9C6BF;
+  border-left: 2.5pt solid #C92A22;
+  padding: 0.7em 1em;
+  color: #171717;
+  line-height: 12pt;
+  white-space: pre-wrap;
+  page-break-inside: avoid;
+}
+
+figure.screen {
+  margin: 1em 0 0.4em;
+  page-break-inside: avoid;
+}
+
+figure.screen img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 0.6pt solid #C9C6BF;
+}
+
+hr {
+  border: none;
+  border-top: 0.4pt solid #C9C6BF;
+}
+
+strong { color: #C92A22; font-weight: 600; }

@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Manual Smith Book Card</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 12px; background: #f8fafc; color: #0f172a; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; }
+  h3 { margin: 0 0 8px; font-size: 14px; color: #1d4ed8; }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-top: 1px solid #f1f5f9; font-size: 12.5px; }
+  .pill { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #dcfce7; color: #15803d; }
+  .pill.galaxy { background: #fef2f2; color: #c92a22; }
+  .muted { color: #64748b; font-size: 12px; }
+  button { margin-top: 10px; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; cursor: pointer; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h3>Manual Smith — Verified Books</h3>
+  <div id="list" class="muted">Click Refresh to load library catalog.</div>
+  <button id="refreshBtn" type="button">Refresh Catalog</button>
+</div>
+<script>
+const listEl = document.getElementById('list');
+function render(books) {
+  if (!books || !books.length) {
+    listEl.textContent = 'No published books in library yet.';
+    return;
+  }
+  listEl.innerHTML = '';
+  books.forEach(b => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const left = document.createElement('span');
+    left.textContent = b.title + ' (' + b.slug + ')';
+    const pill = document.createElement('span');
+    pill.className = 'pill ' + (b.profile === 'galaxy-84' ? 'galaxy' : 'nova');
+    pill.textContent = b.profile + ' • ' + (b.verdict || 'VERIFIED');
+    row.appendChild(left);
+    row.appendChild(pill);
+    listEl.appendChild(row);
+  });
+}
+window.addEventListener('message', ev => {
+  const msg = ev.data || {};
+  if (msg.type === 'sov_bridge_result' && msg.result && Array.isArray(msg.result.books)) {
+    render(msg.result.books);
+  }
+});
+document.getElementById('refreshBtn').addEventListener('click', () => {
+  window.parent.postMessage({ type: 'sov_bridge_call', tool: 'manual.list_books', arguments: {} }, '*');
+});
+</script>
+</body>
+</html>

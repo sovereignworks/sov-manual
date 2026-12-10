@@ -1,0 +1,12 @@
+default_action: deny
+max_index_bytes: 8192
+audit_classes:
+  - manual_read
+  - manual_write
+
+rules:
+  manual.list_books: allow
+  manual.extract_factpack: allow
+  manual.inspect_repo: allow
+  manual.verify_drift: allow
+  manual.render_book: reversible_write

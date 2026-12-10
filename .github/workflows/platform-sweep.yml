@@ -1,0 +1,38 @@
+# The paid-multiplier platform legs, lifted off pull_request on 2026-09-01 so a PR stops costing
+# 27-53 billed minutes. macOS bills at 10x and Windows at 2x, and GitHub rounds EVERY job up to a
+# whole minute -- a macOS cell that runs for 16 seconds bills TEN MINUTES.
+#
+# The coverage is NOT deleted, only moved off the hot path: it runs weekly and on demand. Run it
+# before a release, and when aule (macOS) joins the fleet in November.
+name: platform-sweep
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: platform-sweep-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sweep:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.10", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: build and install the wheel from a temp dir
+        shell: bash
+        run: |
+          set -e
+          python -m pip install --upgrade pip build
+          python -m build --wheel
+          cd "$(mktemp -d)"
+          python -m pip install "$OLDPWD"/dist/*.whl

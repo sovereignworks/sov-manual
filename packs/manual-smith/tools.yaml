@@ -1,0 +1,83 @@
+servers:
+  manual_smith:
+    command: ["python3", "-I", "-m", "sov_manual.sov_app"]
+    env_allowlist:
+      - "SOV_MANUAL_LIBRARY_DIR"
+      - "SOV_REPOS_ROOT"
+
+ui_resources:
+  - uri: "ui://manual-smith/book-card"
+    name: "Manual Smith Book Card"
+    description: "Read-only catalog card showing generated Galaxy-84 and Nova books and drift verification status"
+    path: "ui/book_card.html"
+    mime_type: "text/html;profile=mcp-app"
+
+tools:
+  - name: "manual.list_books"
+    server: "manual_smith"
+    data_class: "manual_read"
+    description: "List generated Galaxy-84 and Nova books in the configured manuals library with their verification verdicts."
+    ui_resource: "ui://manual-smith/book-card"
+    input_schema:
+      type: object
+      additionalProperties: false
+      properties: {}
+
+  - name: "manual.extract_factpack"
+    server: "manual_smith"
+    data_class: "manual_read"
+    description: "Run deterministic AST and SOV App contract extraction over one or more pinned repositories to produce sov.manual.factpack@1."
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: ["repos"]
+      properties:
+        repos:
+          type: array
+          items: { type: string, minLength: 1, maxLength: 120 }
+          minItems: 1
+          maxItems: 24
+
+  - name: "manual.inspect_repo"
+    server: "manual_smith"
+    data_class: "manual_read"
+    description: "Run sov-manual static repository inspection on a pinned repository under SOV_REPOS_ROOT."
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: ["repo"]
+      properties:
+        repo: { type: string, minLength: 1, maxLength: 120 }
+
+  - name: "manual.verify_drift"
+    server: "manual_smith"
+    data_class: "manual_read"
+    description: "Verify every file:line anchor, HTTP route, MCP tool, and sov.*@1 contract in a book Markdown draft against a factpack."
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: ["book_slug", "markdown", "repos"]
+      properties:
+        book_slug: { type: string, pattern: "^[a-z0-9][a-z0-9-]{1,63}$" }
+        markdown: { type: string, minLength: 1 }
+        repos:
+          type: array
+          items: { type: string, minLength: 1, maxLength: 120 }
+          minItems: 1
+          maxItems: 24
+
+  - name: "manual.render_book"
+    server: "manual_smith"
+    data_class: "manual_write"
+    description: "Render a verified Galaxy-84 or Nova book bundle (HTML5 + instant search + Markdown + SHA-256 manifest) into the manuals library."
+    ui_resource: "ui://manual-smith/book-card"
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: ["book_slug", "title", "profile", "markdown"]
+      properties:
+        book_slug: { type: string, pattern: "^[a-z0-9][a-z0-9-]{1,63}$" }
+        title: { type: string, minLength: 1, maxLength: 160 }
+        subtitle: { type: string, maxLength: 240 }
+        profile: { type: string, enum: ["galaxy-84", "nova"] }
+        markdown: { type: string, minLength: 1 }

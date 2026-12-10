@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>SOV-MANUAL explained</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f4ef;--card:#fff;--ink:#1a1a1a;--ink-muted:#555;--accent:#c92a22;--border:#d4d0c8;--code-bg:#eeeae3}
+@media(prefers-color-scheme:dark){:root{--bg:#121110;--card:#1c1a18;--ink:#ece8e0;--ink-muted:#a8a29e;--border:#3a3632;--code-bg:#252220}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 Georgia,serif;background:var(--bg);color:var(--ink)}
+header{padding:1rem 1rem 0.5rem;border-bottom:1px solid var(--border);background:var(--card);position:sticky;top:0;z-index:20}
+header h1{font-size:1.15rem;margin:0 0 0.25rem}
+header .meta{font-size:0.8rem;color:var(--ink-muted)}
+.layout{display:flex;flex-wrap:wrap;max-width:960px;margin:0 auto}
+nav.toc{flex:0 0 100%;position:sticky;top:4.5rem;z-index:10;background:var(--bg);border-bottom:1px solid var(--border);padding:0.5rem 1rem;overflow-x:auto;white-space:nowrap}
+@media(min-width:760px){nav.toc{flex:0 0 11rem;position:sticky;top:5rem;align-self:flex-start;border-bottom:none;white-space:normal;padding:1rem 0.5rem 1rem 1rem}}
+nav.toc a{display:inline-block;margin:0 0.5rem 0.25rem 0;font-size:0.85rem;color:var(--accent);text-decoration:none}
+@media(min-width:760px){nav.toc a{display:block;margin:0 0 0.5rem}}
+main{flex:1;min-width:0;padding:1rem}
+section.card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:1rem 1rem 0.5rem;margin-bottom:1rem}
+section.card h2{margin:0 0 0.75rem;font-size:1.05rem}
+section.card h2 span.num{color:var(--accent);margin-right:0.35rem}
+ol.steps{padding-left:1.2rem}
+ol.steps li{margin-bottom:0.75rem}
+.why{font-size:0.9rem;color:var(--ink-muted);font-style:italic}
+.snip-cap{font-size:0.75rem;color:var(--ink-muted);margin:0.5rem 0 0.15rem}
+pre.snippet{background:var(--code-bg);padding:0.6rem;overflow-x:auto;font-size:0.72rem;line-height:1.35;margin:0 0 0.5rem;border-radius:4px}
+.table-wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:0.85rem}
+th,td{border:1px solid var(--border);padding:0.35rem 0.5rem;text-align:left}
+.sev-high{color:var(--accent);font-weight:bold}
+.sev-med{color:#b45309}
+.sev-low{color:var(--ink-muted)}
+.chart-title{font-size:11px;fill:var(--ink)}
+.chart-label{font-size:10px;fill:var(--ink)}
+.chart-val{font-size:10px;fill:var(--ink-muted)}
+.bar{fill:var(--accent);opacity:0.85}
+.arch .box{stroke:var(--border);stroke-width:1}
+.arch .core{fill:var(--accent);opacity:0.15}
+.arch .surf,.arch .engine{fill:var(--code-bg)}
+.arch .ext{fill:transparent}
+.arch .dev{fill:var(--code-bg);stroke-dasharray:4 2}
+.arch .box-t{font-size:13px;fill:var(--ink);font-weight:bold}
+.arch .box-t-sm{font-size:11px;fill:var(--ink)}
+.arch .note{font-size:9px;fill:var(--ink-muted)}
+.good li{margin-bottom:0.35rem}
+</style>
+</head>
+<body>
+<header>
+<h1>SOV-MANUAL (sov-manual)</h1>
+<p class="meta">Base sha d6761ed7 · documented 2026-10-04 · package packages/sov-manual</p>
+<p class="meta">Corrected after a cross-family claims review (round 1).</p>
+</header>
+<div class="layout">
+<nav class="toc" aria-label="Contents">
+<a href="#s1">1 What it is</a>
+<a href="#s2">2 Architecture</a>
+<a href="#s3">3 Data model</a>
+<a href="#s4">4 Critical paths</a>
+<a href="#s5">5 WTF?</a>
+<a href="#s6">6 Numbers</a>
+<a href="#s7">7 Glossary</a>
+</nav>
+<main>
+
+<section class="card" id="s1"><h2><span class="num">1.</span> What it is</h2>
+<p>SOV-MANUAL is a Python package that builds a Galaxy-style user guide from a pinned git checkout of some product.</p>
+<p>It writes a build directory with Markdown, HTML, two PDFs, evidence JSON, and a manifest whose <code>completed</code> flag is computed from artifacts and validators.</p>
+<p>CLI and library implement the full <code>ManualPort</code> (including <code>plan</code>, <code>render</code>, and <code>skew</code>). HTTP exposes the same verbs and accepts optional <code>config</code> in JSON bodies. MCP (<code>[mcp]</code>) exposes health, inspect, build, exercise, verify, and rules helpers only—no <code>plan</code>, <code>render</code>, or <code>skew</code>—and its inspect/build/exercise tools cannot pass <code>config</code> (so execute mode, dirty policy, and output directory cannot be set through MCP).</p>
+<p>It exercises the target product in a disposable venv by default, captures terminal transcripts, and replays commands that appear in the book.</p>
+<p>It ships packaged Galaxy writing rules so agents can look up style without dumping the whole tree into a prompt.</p>
+<p><strong>Guarantees (when configured as documented):</strong> dirty worktrees refuse only when <code>source.dirty_worktree</code> is exactly <code>fail</code> (the default); any other non-empty policy (<code>record</code>, <code>warn</code>, <code>ignore</code>, or another string) continues. Stale README subcommands become <code>stale_command</code> conflicts only when argparse discovery found at least one <code>add_parser</code> name, the token matches <code>^[a-z][a-z0-9-]*$</code>, and it is not filtered out—the template cookbook teaches discovered subcommands, not README-only tokens. Invented remote images fail the observed-transcript validator when required; failed transcript rows still block. <code>completed</code> requires required artifacts plus passing validators; UNKNOWN for procedure-replay and observed-transcripts is allowed when <code>require_core_replay</code> is false (<code>verification.require_core_task_replay</code> overrides the default derived from <code>execute_product</code>), and when <code>require_core_replay</code> is false a failed procedure-replay row also counts as ok even if exercise ran.</p>
+<p><strong>Does not guarantee:</strong> human usability testing; Docker isolation (docker mode refuses); semantic correctness of static argparse scraping; that <code>verify</code> re-runs lint or replay (it checks manifest hashes only); that a custom chapter file bypasses all honesty checks unless validators still run on the composed output; parity with every README code block (only fenced blocks and some backticks are scanned).</p>
+</section>
+
+<section class="card" id="s2"><h2><span class="num">2.</span> Architecture</h2>
+<p>Layering: <code>sov-manual</code> sits on rung <strong>8</strong> with <code>sov-ops</code>, <code>sov-console</code>, <code>sov-works</code>, and <code>sov-works-site</code>; <code>sov-qual</code> is rung 9. It may import only from strictly lower rungs. Production code imports no other SOV package at runtime. The host still runs <code>git</code>, <code>pip</code>, stdlib, the target product inside the disposable venv during exercise/replay, and—when <code>import weasyprint</code> succeeds—WeasyPrint inside <code>write_pdfs</code> (all exceptions swallowed).</p>
+<p>Public surface in <code>rungs.toml</code> is marked <code>todo = true</code>, so deep imports are not yet audited fleet-wide.</p>
+<svg class="arch" viewBox="0 0 360 320" width="100%" xmlns="http://www.w3.org/2000/svg">
+  <defs><marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="var(--ink-muted)"/></marker></defs>
+  <rect x="110" y="8" width="140" height="44" rx="6" class="box core"/>
+  <text x="180" y="35" text-anchor="middle" class="box-t">sov-manual</text>
+  <text x="180" y="62" text-anchor="middle" class="note">Rung 8 · ManualPort</text>
+  <rect x="20" y="90" width="100" height="36" rx="4" class="box surf"/>
+  <text x="70" y="112" text-anchor="middle" class="box-t-sm">CLI</text>
+  <rect x="130" y="90" width="100" height="36" rx="4" class="box surf"/>
+  <text x="180" y="112" text-anchor="middle" class="box-t-sm">HTTP serve</text>
+  <rect x="240" y="90" width="100" height="36" rx="4" class="box surf"/>
+  <text x="290" y="112" text-anchor="middle" class="box-t-sm">MCP stdio</text>
+  <line x1="70" y1="126" x2="150" y2="52" stroke="var(--ink-muted)" marker-end="url(#arr)"/>
+  <line x1="180" y1="126" x2="180" y2="52" stroke="var(--ink-muted)" marker-end="url(#arr)"/>
+  <line x1="290" y1="126" x2="210" y2="52" stroke="var(--ink-muted)" marker-end="url(#arr)"/>
+  <rect x="40" y="160" width="280" height="50" rx="6" class="box engine"/>
+  <text x="180" y="182" text-anchor="middle" class="box-t-sm">engine · pin · inspect · exercise · draft · lint · manifest</text>
+  <text x="180" y="200" text-anchor="middle" class="note">writes build dir under output path</text>
+  <line x1="180" y1="52" x2="180" y2="160" stroke="var(--ink-muted)" marker-end="url(#arr)"/>
+  <rect x="30" y="230" width="130" height="40" rx="4" class="box ext"/>
+  <text x="95" y="254" text-anchor="middle" class="box-t-sm">target git repo</text>
+  <rect x="200" y="230" width="130" height="40" rx="4" class="box ext"/>
+  <text x="265" y="254" text-anchor="middle" class="box-t-sm">subprocess git/pip</text>
+  <line x1="95" y1="230" x2="140" y2="210" stroke="var(--ink-muted)" marker-end="url(#arr)"/>
+  <line x1="265" y1="230" x2="220" y2="210" stroke="var(--ink-muted)" marker-end="url(#arr)"/>
+  <rect x="90" y="285" width="180" height="28" rx="4" class="box dev"/>
+  <text x="180" y="304" text-anchor="middle" class="box-t-sm">dev tests → sov-log (declared deps)</text>
+  <text x="180" y="318" text-anchor="middle" class="note">Base install: no SOV imports at runtime</text>
+</svg>
+<p>One brain: <code>ManualPort</code> is the contract; surfaces must not diverge.</p>
+<p class="snip-cap">packages/sov-manual/sov_manual/port.py · lines 9–13</p><pre class="snippet"><code>class ManualPort(ABC):
+    &quot;&quot;&quot;Everything a caller can ask sov-manual to do.
+
+    Library, HTTP, and MCP wrap this ABC. Add a verb here, not on one surface.
+    &quot;&quot;&quot;</code></pre>
+<p class="why">New verbs belong on the port, not duplicated in HTTP-only code.</p>
+<p>Optional extras: <code>[server]</code> → FastAPI/uvicorn; <code>[mcp]</code> → MCP subset (see above); <code>[render]</code> → WeasyPrint optional dependency—<code>write_pdfs</code> writes stdlib PDFs first, then overwrites screen and print PDFs when WeasyPrint imports; <code>[dev]</code> → pytest and workspace <code>sov-log</code> for a declared-deps test.</p>
+<p class="snip-cap">packages/sov-manual/sov_manual/mcp_server.py · lines 28–40</p><pre class="snippet"><code>    @mcp.tool()
+    def inspect(repository: str, ref: str | None = None, output: str | None = None) -&gt; dict:
+        try:
+            return port.inspect(repository, ref=ref, output=output)
+        except Refusal as exc:
+            return exc.as_dict()
+
+    @mcp.tool()
+    def build(repository: str, ref: str | None = None, output: str | None = None) -&gt; dict:
+        try:
+            return port.build(repository, ref=ref, output=output)
+        except Refusal as exc:
+            return exc.as_dict()</code></pre>
+<p class="snip-cap">packages/sov-manual/sov_manual/exercise.py · lines 77–81</p><pre class="snippet"><code>def require_core_replay(config: dict | None) -&gt; bool:
+    ver = (config or {}).get(&quot;verification&quot;) or {}
+    if &quot;require_core_task_replay&quot; in ver:
+        return bool(ver[&quot;require_core_task_replay&quot;])
+    return execute_mode(config) != &quot;off&quot;</code></pre>
+</section>
+
+<section class="card" id="s3"><h2><span class="num">3.</span> Data and state</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Location</th><th>Durable?</th><th>Role</th></tr></thead>
+<tbody>
+<tr><td><code>evidence/pin.json</code></td><td>Yes, in build dir</td><td>Exact git SHA and dirty flags</td></tr>
+<tr><td><code>evidence/product-map.json</code></td><td>Yes</td><td>Static inspect of target repo</td></tr>
+<tr><td><code>evidence/claims.jsonl</code></td><td>Yes</td><td>Claim ledger for the book</td></tr>
+<tr><td><code>evidence/runs/*</code></td><td>Yes</td><td>Exercise transcripts (when run)</td></tr>
+<tr><td><code>workspace/</code></td><td>Yes until deleted</td><td>Copied target repo + disposable venv</td></tr>
+<tr><td><code>source/manual.yml</code></td><td>Yes</td><td>Storyboard spreads</td></tr>
+<tr><td><code>source/chapters/users-guide.md</code></td><td>Yes</td><td>Composed Markdown (agent may replace)</td></tr>
+<tr><td><code>output/*</code></td><td>Yes</td><td>Shippable MD, HTML, PDFs, screen SVG copies</td></tr>
+<tr><td><code>screenshots/</code></td><td>Yes</td><td>Generated terminal SVG figures</td></tr>
+<tr><td><code>qa/*.json</code></td><td>Yes</td><td>Lint, replay, validator snapshots</td></tr>
+<tr><td><code>manual-manifest.json</code></td><td>Yes</td><td>Artifact list, validator rows, derived <code>completed</code></td></tr>
+<tr><td>Target git repository</td><td>Working tree read; default build inside repo</td><td><code>pin</code> records <code>rev-parse</code> of <code>--ref</code> or <code>HEAD</code> but does not check it out; inspect/exercise copy the live tree (including gitignored paths porcelain omits). Default <code>manual-build/</code> under the repo root is created unless <code>--output</code> or config overrides—artifacts there can dirty the next default build.</td></tr>
+<tr><td><code>sov_manual/style/galaxy-84/</code></td><td>Shipped in wheel</td><td>CSS and writer rulebook assets</td></tr>
+</tbody></table></div>
+<p>Default build path is <code>&lt;repository&gt;/manual-build</code> unless <code>--output</code> or config overrides it.</p>
+<p class="snip-cap">packages/sov-manual/sov_manual/engine.py · lines 33–39</p><pre class="snippet"><code>def _build_dir(repository: Path, output: str | None, config: dict | None) -&gt; Path:
+    if output:
+        return Path(output).resolve()
+    out = (_cfg(config).get(&quot;output&quot;) or {}).get(&quot;directory&quot;)
+    if out:
+        return Path(out).resolve()
+    return (repository / &quot;manual-build&quot;).resolve()</code></pre>
+<p class="snip-cap">packages/sov-manual/sov_manual/pin.py · lines 38–46</p><pre class="snippet"><code>    requested = ref or &quot;HEAD&quot;
+    rev = _git([&quot;rev-parse&quot;, requested], root)
+    if rev.returncode != 0:
+        raise Refusal(
+            &quot;unknown_ref&quot;,
+            f&quot;cannot resolve ref {requested!r}&quot;,
+            detail=(rev.stderr or &quot;&quot;).strip(),
+        )
+    sha = rev.stdout.strip()</code></pre>
+</section>
+
+
+<section class="card" id="s4"><h2><span class="num">4.</span> Critical code paths</h2>
+
+<h3>Path A — Full build and derived <code>completed</code></h3>
+<ol class="steps">
+<li>Resolve the build directory, pin the git revision, and write evidence files.</li>
+<li>Run optional product exercise in a disposable venv (default unless <code>execute_product</code> is off).</li>
+<li>Draft Markdown from the storyboard, render HTML and PDFs, replay taught commands, lint, then write the manifest.</li>
+</ol>
+<p class="snip-cap">packages/sov-manual/sov_manual/engine.py · lines 73–125</p><pre class="snippet"><code>def build(repository: str, *, ref: str | None = None, config: dict | None = None, output: str | None = None) -&gt; dict:
+    info = plan(repository, ref=ref, config=config, output=output)
+    dest = Path(info[&quot;build_directory&quot;])
+    product_map = json.loads((dest / &quot;evidence&quot; / &quot;product-map.json&quot;).read_text(encoding=&quot;utf-8&quot;))
+    pin = json.loads((dest / &quot;evidence&quot; / &quot;pin.json&quot;).read_text(encoding=&quot;utf-8&quot;))
+    board = json.loads((dest / &quot;source&quot; / &quot;manual.yml&quot;).read_text(encoding=&quot;utf-8&quot;))
+    source = Path(pin[&quot;repository&quot;])
+    summary = exercise_product(source, dest, product_map, config=config)
+    claims = [
+        json.loads(line)
+        for line in (dest / &quot;evidence&quot; / &quot;claims.jsonl&quot;).read_text(encoding=&quot;utf-8&quot;).splitlines()
+        if line.strip()
+    ]
+    if summary and summary.get(&quot;ok&quot;):
+        claims = mark_observed(claims, summary)
+        write_claims(dest, claims)
+        write_transcripts(dest, summary)
+    transcripts = load_transcripts(dest)
+    md = draft_markdown(product_map, board, pin, transcripts=transcripts)
+    write_markdown(dest, product_map, md)
+    publish_screens(dest)
+    write_html(dest, product_map, md)
+    write_pdfs(dest, product_map, md)
+    replay = None
+    if summary and summary.get(&quot;ok&quot;):
+        replay = replay_manual(dest, markdown=md, product_map=product_map, summary=summary)
+    elif execute_mode(config) != &quot;off&quot;:
+        replay = {
+            &quot;ok&quot;: False,
+            &quot;failed&quot;: [],
+            &quot;reason&quot;: (summary or {}).get(&quot;reason&quot;) or &quot;exercise failed&quot;,
+            &quot;taught_count&quot;: 0,
+            &quot;isolation&quot;: (summary or {}).get(&quot;isolation&quot;),
+        }
+        qa = dest / &quot;qa&quot;
+        qa.mkdir(parents=True, exist_ok=True)
+        (qa / &quot;procedure-replay.json&quot;).write_text(
+            json.dumps(replay, indent=2) + &quot;\n&quot;, encoding=&quot;utf-8&quot;
+        )
+    require = require_core_replay(config)
+    visuals = check_visuals(md, dest, transcripts=transcripts, require=require)
+    lint = lint_build(str(dest))
+    manifest = write_manifest(
+        dest,
+        product_map=product_map,
+        pin=pin,
+        claims=claims,
+        replay=replay,
+        require_replay=require,
+        visuals=visuals,
+        require_visuals=require,
+        lint=lint,
+    )</code></pre>
+<p class="why">A bug here can ship a book without exercise, replay, or lint feeding the manifest.</p>
+<p class="snip-cap">packages/sov-manual/sov_manual/package.py · lines 195–211</p><pre class="snippet"><code>    def _validator_ok(v: dict) -&gt; bool:
+        if v[&quot;status&quot;] == &quot;passed&quot;:
+            return True
+        if v[&quot;name&quot;] == &quot;procedure-replay&quot; and not require_replay:
+            return True
+        if v[&quot;name&quot;] == &quot;observed-transcripts&quot;:
+            if v[&quot;status&quot;] == &quot;failed&quot;:
+                return False
+            if v[&quot;status&quot;] == &quot;unknown&quot; and not require_visuals:
+                return True
+            return v[&quot;status&quot;] == &quot;passed&quot;
+        if v[&quot;name&quot;] == &quot;galaxy-lint&quot;:
+            return v[&quot;status&quot;] != &quot;failed&quot;
+        return False
+
+    required_ok = all(_validator_ok(v) for v in validators)
+    completed = bool(required_ok and not missing and not unresolved)</code></pre>
+<p class="why">If this logic is wrong, <code>completed: true</code> can lie about validator state.</p>
+<p class="snip-cap">packages/sov-manual/sov_manual/cli.py · lines 207–212</p><pre class="snippet"><code>def cmd_build(args, port=None) -&gt; int:
+    port = port or LocalManualPort()
+    cfg = _merge_execute(_load_config(getattr(args, &quot;config&quot;, None)), getattr(args, &quot;execute&quot;, None))
+    body = port.build(args.repository, ref=args.ref, config=cfg, output=args.output)
+    code = EXIT_OK if body.get(&quot;manifest&quot;, {}).get(&quot;completed&quot;) else EXIT_PACKAGE
+    return _dump(args, body, code)</code></pre>
+<p class="why">The CLI exit code follows derived completion, not agent narration.</p>
+
+<h3>Path B — Do not teach README commands the code lacks</h3>
+<ol class="steps">
+<li>Static inspect parses README code blocks and argparse <code>add_parser</code> string literals in the target repo.</li>
+<li>When discovery is non-empty, README tokens missing from implemented subcommands (after filters) become <code>stale_command</code> conflicts; if discovery is empty, no stale conflicts are recorded.</li>
+<li>The template draft skips stale subcommands in the cookbook (it teaches discovered commands, not README-only tokens).</li>
+</ol>
+<p class="snip-cap">packages/sov-manual/sov_manual/inspect.py · lines 156–172</p><pre class="snippet"><code>    conflicts = []
+    stale_readme = []
+    for raw, token in readme_tokens:
+        if implemented and token not in implemented and token not in scripts:
+            if token in {name, &quot;pip&quot;, &quot;python&quot;, &quot;install&quot;, &quot;.&quot;, &quot;git&quot;}:
+                continue
+            if re.match(r&quot;^[a-z][a-z0-9-]*$&quot;, token):
+                stale_readme.append(raw)
+                conflicts.append(
+                    {
+                        &quot;kind&quot;: &quot;stale_command&quot;,
+                        &quot;readme&quot;: raw,
+                        &quot;token&quot;: token,
+                        &quot;implemented&quot;: sorted(implemented),
+                        &quot;selected&quot;: sorted(implemented),
+                    }
+                )</code></pre>
+<p class="why">Wrong matching would teach a stranger a command that does not exist.</p>
+<p class="snip-cap">packages/sov-manual/sov_manual/draft.py · lines 178–183</p><pre class="snippet"><code>    for spread in board[&quot;spreads&quot;]:
+        if spread[&quot;kind&quot;] != &quot;cookbook&quot;:
+            continue
+        cmd = spread.get(&quot;command&quot;)
+        if not cmd or cmd in stale:
+            continue</code></pre>
+<p class="why">Skipping stale spreads is the last guard before prose goes to PDF.</p>
+
+<h3>Path C — Pin refuses ambiguous source trees</h3>
+<ol class="steps">
+<li>Git porcelain status runs on the target repository.</li>
+<li>Refusal happens only when the tree is dirty and <code>source.dirty_worktree</code> is exactly <code>fail</code> (the default); <code>record</code> and any other non-empty policy continue.</li>
+<li><code>--ref</code> resolves to a SHA stored in evidence; nothing checks out that ref—inspect and exercise use the working tree at the pinned repository path.</li>
+</ol>
+<p class="snip-cap">packages/sov-manual/sov_manual/pin.py · lines 48–57</p><pre class="snippet"><code>    porcelain = _git([&quot;status&quot;, &quot;--porcelain&quot;], root)
+    dirty_text = porcelain.stdout or &quot;&quot;
+    dirty = bool(dirty_text.strip())
+    if dirty and dirty_policy == &quot;fail&quot;:
+        raise Refusal(
+            &quot;dirty_worktree&quot;,
+            &quot;working tree is dirty; refusing to guess which files belong in the manual&quot;,
+            detail=dirty_text.strip()[:2000],
+            remedy=&quot;Commit or stash, or set source.dirty_worktree to &#x27;record&#x27; (not silent).&quot;,
+        )</code></pre>
+<p class="why">Porcelain catches tracked edits; it does not prove edition bytes match the recorded SHA or exclude gitignored files from exercise copies.</p>
+
+<h3>Path D — Procedure replay after the book is written</h3>
+<ol class="steps">
+<li>Parse backtick command lines from the composed Markdown.</li>
+<li>Re-run each taught argv in the same disposable venv used for exercise.</li>
+<li>When exercise is required, failed replay blocks <code>completed</code>.</li>
+</ol>
+<p class="snip-cap">packages/sov-manual/sov_manual/replay.py · lines 53–87</p><pre class="snippet"><code>def replay_manual(
+    build_dir: Path,
+    *,
+    markdown: str,
+    product_map: dict,
+    summary: dict,
+) -&gt; dict:
+    scripts = product_map[&quot;product&quot;].get(&quot;entry_points&quot;) or [product_map[&quot;product&quot;][&quot;name&quot;]]
+    prog = scripts[0]
+    workspace = Path(summary[&quot;workspace&quot;])
+    venv = workspace / &quot;.venv&quot;
+    bin_dir = _venv_bin(venv)
+    tmp = workspace / &quot;.tmp&quot;
+    env = scrubbed_env(bin_dir, tmp)
+    taught = taught_program_commands(markdown, prog)
+    results = []
+    for args in taught:
+        rec = _run(_product_argv(bin_dir, prog, args), cwd=workspace, env=env, timeout=60)
+        rec[&quot;taught&quot;] = f&quot;{prog} {&#x27; &#x27;.join(args)}&quot;
+        rec[&quot;ok&quot;] = rec.get(&quot;exit_code&quot;) == 0
+        results.append(rec)
+    failed = [r for r in results if not r[&quot;ok&quot;]]
+    report = {
+        &quot;program&quot;: prog,
+        &quot;taught_count&quot;: len(taught),
+        &quot;ok&quot;: not failed and bool(taught),
+        &quot;failed&quot;: [r[&quot;taught&quot;] for r in failed],
+        &quot;results&quot;: results,
+        &quot;isolation&quot;: summary.get(&quot;isolation&quot;),
+        &quot;venv_python&quot;: str(_venv_python(venv)),
+    }
+    qa = build_dir / &quot;qa&quot;
+    qa.mkdir(parents=True, exist_ok=True)
+    (qa / &quot;procedure-replay.json&quot;).write_text(json.dumps(report, indent=2) + &quot;\n&quot;, encoding=&quot;utf-8&quot;)
+    return report</code></pre>
+<p class="why">Replay catches prose that tells the reader to run something that fails in isolation.</p>
+<p class="snip-cap">packages/sov-manual/sov_manual/package.py · lines 195–205</p><pre class="snippet"><code>    def _validator_ok(v: dict) -&gt; bool:
+        if v[&quot;status&quot;] == &quot;passed&quot;:
+            return True
+        if v[&quot;name&quot;] == &quot;procedure-replay&quot; and not require_replay:
+            return True
+        if v[&quot;name&quot;] == &quot;observed-transcripts&quot;:
+            if v[&quot;status&quot;] == &quot;failed&quot;:
+                return False
+            if v[&quot;status&quot;] == &quot;unknown&quot; and not require_visuals:
+                return True
+            return v[&quot;status&quot;] == &quot;passed&quot;</code></pre>
+<p class="why">When <code>require_replay</code> is true, UNKNOWN replay does not count as success.</p>
+
+<h3>Path E — No invented terminal screenshots</h3>
+<ol class="steps">
+<li>Collect image references in the Markdown.</li>
+<li>Compare each ref to captured SVG files under the build directory.</li>
+<li>When exercise is on, require stdout text to appear in the manual body.</li>
+</ol>
+<p class="snip-cap">packages/sov-manual/sov_manual/transcripts.py · lines 177–198</p><pre class="snippet"><code>def check_visuals(
+    markdown: str,
+    build_dir: Path,
+    *,
+    transcripts: dict | None,
+    require: bool,
+) -&gt; dict:
+    invented = invented_image_refs(markdown, build_dir)
+    by_sub = (transcripts or {}).get(&quot;by_subcommand&quot;) or {}
+    missing = []
+    unmatched = []
+    if require:
+        if not by_sub:
+            missing.append(&quot;no-transcripts&quot;)
+        for sub, rec in by_sub.items():
+            body = (rec.get(&quot;stdout&quot;) or &quot;&quot;).strip()
+            if body and body not in (markdown or &quot;&quot;):
+                unmatched.append(sub)
+    ok = not invented and not missing and not unmatched
+    if invented:
+        status = &quot;failed&quot;
+        reason = &quot;invented screenshot or image not captured from the pinned build&quot;</code></pre>
+<p class="why">Invented images would let a pretty book pass while lying about observed output.</p>
+<p class="snip-cap">packages/sov-manual/sov_manual/lint.py · lines 59–66</p><pre class="snippet"><code>    if _USE_CMD.search(text):
+        findings.append(
+            {
+                &quot;level&quot;: &quot;fail&quot;,
+                &quot;code&quot;: &quot;use_subcommand_title&quot;,
+                &quot;detail&quot;: &quot;Cookbook titles must be reader jobs, not &#x27;Use inspect&#x27;&quot;,
+            }
+        )</code></pre>
+<p class="why">Template filler titles like “Use inspect” fail lint and block completion when lint runs.</p>
+
+<h3>Path F — Verify re-checks artifact hashes (not full re-build)</h3>
+<ol class="steps">
+<li>Read <code>manual-manifest.json</code> from an existing build directory.</li>
+<li>Compare on-disk SHA-256 to stored hashes for each listed artifact.</li>
+</ol>
+<p class="snip-cap">packages/sov-manual/sov_manual/package.py · lines 255–284</p><pre class="snippet"><code>def verify_manifest(build_dir: Path) -&gt; dict:
+    path = build_dir / &quot;manual-manifest.json&quot;
+    if not path.is_file():
+        return {
+            &quot;ok&quot;: False,
+            &quot;completed&quot;: False,
+            &quot;error&quot;: &quot;missing_manifest&quot;,
+            &quot;message&quot;: &quot;manual-manifest.json is absent&quot;,
+        }
+    stored = json.loads(path.read_text(encoding=&quot;utf-8&quot;))
+    mismatches = []
+    for art in stored.get(&quot;artifacts&quot;) or []:
+        p = build_dir / art[&quot;path&quot;]
+        present = p.is_file() and p.stat().st_size &gt; 0
+        if art.get(&quot;required&quot;) and not present:
+            mismatches.append({&quot;path&quot;: art[&quot;path&quot;], &quot;reason&quot;: &quot;missing&quot;})
+            continue
+        if present and art.get(&quot;sha256&quot;):
+            now = sha256_file(p)
+            if now != art[&quot;sha256&quot;]:
+                mismatches.append({&quot;path&quot;: art[&quot;path&quot;], &quot;reason&quot;: &quot;hash_mismatch&quot;})
+    completed = stored.get(&quot;completed&quot;) is True and not mismatches
+    # Re-derive: stored completed is untrusted if hashes fail
+    return {
+        &quot;ok&quot;: not mismatches and stored.get(&quot;completed&quot;) is True,
+        &quot;completed&quot;: completed,
+        &quot;mismatches&quot;: mismatches,
+        &quot;status&quot;: stored.get(&quot;manual&quot;, {}).get(&quot;status&quot;),
+        &quot;stored_completed&quot;: stored.get(&quot;completed&quot;),
+    }</code></pre>
+<p class="why">Hash mismatch catches tampering after build; it does not re-run replay or lint.</p>
+</section>
+
+
+<section class="card" id="s5"><h2><span class="num">5.</span> LOOKS WTF?</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Sev</th><th>Finding</th><th>Evidence</th><th>Smallest fix</th></tr></thead>
+<tbody>
+<tr><td class="sev-high"><span class="sev-high">high</span></td><td>Pinned <code>--ref</code> is not the tree inspect or exercise read (story 86c74c76).</td><td><code>pin.py:38-46</code> — rev-parse only; working tree used below</td><td>Document honestly or check out <code>--ref</code> / compare <code>HEAD</code> to stored SHA before copy.</td></tr>
+<tr><td class="sev-high"><span class="sev-high">high</span></td><td>Default <code>manual-build/</code> inside the target repo dirties the next default build (story 86c74c76).</td><td><code>engine.py:33-39</code> — default under repository root</td><td>Default output outside the target tree or require <code>manual-build/</code> in <code>.gitignore</code>.</td></tr>
+<tr><td class="sev-high"><span class="sev-high">high</span></td><td><code>build()</code> always rewrites <code>source/chapters/users-guide.md</code>, wiping <code>put_chapter</code> replacements (story 86c74c76).</td><td><code>draft.py:255-263</code> — <code>write_markdown</code> overwrites chapter file</td><td>Use <code>render</code> on a build dir with a custom chapter, or teach agents not to rely on <code>put_chapter</code> across rebuild.</td></tr>
+<tr><td class="sev-high"><span class="sev-high">high</span></td><td>Stdlib PDFs drop fenced transcripts that do not fit and skip table rows; both PDFs are required for <code>completed</code> (story 86c74c76).</td><td><code>pdf.py:82-87</code>, <code>pdf.py:151-152</code>; <code>check_visuals</code> sees Markdown only</td><td>Fail build when stdlib PDF truncates, or require WeasyPrint for completion.</td></tr>
+<tr><td class="sev-high"><span class="sev-high">high</span></td><td>Empty subcommand discovery still writes required <code>questions.md</code> claiming no unresolved questions (story 86c74c76).</td><td><code>inspect.py:220-224</code> — else branch all-clear text</td><td>Record “discovery empty” as an open question or lower <code>completed</code> when regex found nothing.</td></tr>
+<tr><td class="sev-high"><span class="sev-high">high</span></td><td><code>verify</code> trusts stored <code>completed</code> and validator rows; it only hash-checks listed artifacts (manifest itself not hashed; missing <code>sha256</code> skips hash).</td><td>package.py verify_manifest (snippet Path F)</td><td>Re-run <code>lint_build</code> and replay hooks inside <code>verify</code>, or document that verify is hash-only.</td></tr>
+<tr><td class="sev-low"><span class="sev-low">low</span></td><td>Procedure replay fails when zero commands are parsed (<code>bool(taught)</code>), but the template always includes <code>{prog} --help</code>.</td><td>replay.py line 78; draft.py line 130</td><td>Treat empty taught list as UNKNOWN only if that edge case matters outside the template path.</td></tr>
+<tr><td class="sev-high"><span class="sev-high">high</span></td><td>Template draft hardcodes Status <strong>verified-draft</strong> (“automated checks passed”) before lint and replay run.</td><td>draft.py lines 81–82, 233</td><td>Drive status from manifest result or use “draft” until validators pass.</td></tr>
+<tr><td class="sev-high"><span class="sev-high">high</span></td><td>Regex <code>add_parser</code> discovery can be empty while <code>questions.md</code> claims all clear and <code>completed</code> can still be true.</td><td>inspect.py:53-69, 159, 220-223</td><td>Run <code>--help</code> during inspect or block completion when discovery is empty.</td></tr>
+<tr><td class="sev-med"><span class="sev-med">medium</span></td><td><code>write_pdfs</code> overwrites stdlib PDFs with WeasyPrint when import succeeds and swallows all exceptions.</td><td>pdf.py:236-255</td><td>Surface WeasyPrint failures; do not silently keep truncated stdlib bytes when overwrite fails.</td></tr>
+<tr><td class="sev-med"><span class="sev-med">medium</span></td><td>MANUAL.md claims 43 pytest passes; workspace collects 45 tests.</td><td>MANUAL.md § Verified</td><td>Update the verified line after each test change.</td></tr>
+<tr><td class="sev-low"><span class="sev-low">low</span></td><td><code>_artifact</code> helper in package.py contains dead <code>if False</code> branch (live path uses <code>_rel</code>).</td><td>package.py line 30</td><td>Delete dead ternary branch.</td></tr>
+<tr><td class="sev-low"><span class="sev-low">low</span></td><td><code>Verdict</code> enum is barely used outside tests.</td><td>verdict.py</td><td>Use Verdict in manifest validators or remove until needed.</td></tr>
+<tr><td class="sev-high"><span class="sev-high">high</span></td><td>HTTP <code>serve</code> requires <code>SOV_MANUAL_TOKEN</code> to be set for non-loopback bind; <code>create_app</code> never validates request tokens.</td><td>server.py:148-153</td><td>Validate <code>SOV_MANUAL_TOKEN</code> on each request when bound beyond loopback.</td></tr>
+<tr><td class="sev-low"><span class="sev-low">low</span></td><td>Classify defaults unknown repos to <code>cli</code>.</td><td>inspect.py:109</td><td>Return <code>unknown</code> when no script entry exists.</td></tr>
+</tbody></table></div>
+<p class="snip-cap">packages/sov-manual/sov_manual/draft.py · lines 255–263</p><pre class="snippet"><code>def write_markdown(build_dir: Path, product_map: dict, text: str) -&gt; Path:
+    out = build_dir / &quot;output&quot;
+    out.mkdir(parents=True, exist_ok=True)
+    name = product_map[&quot;product&quot;][&quot;name&quot;]
+    path = out / f&quot;{name}-users-guide.md&quot;
+    path.write_text(text, encoding=&quot;utf-8&quot;)
+    src = build_dir / &quot;source&quot; / &quot;chapters&quot;
+    src.mkdir(parents=True, exist_ok=True)
+    (src / &quot;users-guide.md&quot;).write_text(text, encoding=&quot;utf-8&quot;)</code></pre>
+<p class="snip-cap">packages/sov-manual/sov_manual/pdf.py · lines 82–87</p><pre class="snippet"><code>    def screen(self, lines: list[str]) -&gt; None:
+        body = lines[:24] or [&quot;&quot;]
+        box_h = 14 + 11 * len(body) + 10
+        if self.y - box_h &lt; MARGIN_B + 16:
+            return
+        x0, x1 = MARGIN_L, PAGE_W - MARGIN_R</code></pre>
+<p class="snip-cap">packages/sov-manual/sov_manual/pdf.py · lines 149–152</p><pre class="snippet"><code>        elif line.startswith(&quot;---&quot;) or line.strip() == &quot;&quot;:
+            page.gap(6)
+        elif line.startswith(&quot;|&quot;):
+            continue</code></pre>
+<p class="snip-cap">packages/sov-manual/sov_manual/inspect.py · lines 220–224</p><pre class="snippet"><code>    else:
+        questions.write_text(
+            &quot;# Questions\n\nNo unresolved questions remain after inspection.\n&quot;,
+            encoding=&quot;utf-8&quot;,
+        )</code></pre>
+<p class="snip-cap">packages/sov-manual/sov_manual/pdf.py · lines 236–255</p><pre class="snippet"><code>def write_pdfs(build_dir: Path, product_map: dict, md: str) -&gt; dict[str, Path]:
+    name = product_map[&quot;product&quot;][&quot;name&quot;]
+    out = build_dir / &quot;output&quot;
+    out.mkdir(parents=True, exist_ok=True)
+    screen = out / f&quot;{name}-users-guide-screen.pdf&quot;
+    printp = out / f&quot;{name}-users-guide-print.pdf&quot;
+    screen.write_bytes(_pdf_bytes(markdown_to_pages(md, paper=True)))
+    printp.write_bytes(_pdf_bytes(markdown_to_pages(md, paper=False)))
+    try:
+        import weasyprint  # type: ignore  # noqa: F401
+
+        html_path = out / f&quot;{name}-users-guide.html&quot;
+        if html_path.exists():
+            from weasyprint import HTML
+
+            HTML(filename=str(html_path)).write_pdf(screen)
+            HTML(filename=str(html_path)).write_pdf(printp)
+    except Exception:
+        pass
+    return {&quot;screen&quot;: screen, &quot;print&quot;: printp}</code></pre>
+<p class="snip-cap">packages/sov-manual/sov_manual/server.py · lines 148–153</p><pre class="snippet"><code>def serve(host: str = &quot;127.0.0.1&quot;, port: int = DEFAULT_PORT) -&gt; None:
+    if not _is_loopback(host) and not os.environ.get(&quot;SOV_MANUAL_TOKEN&quot;):
+        raise SystemExit(
+            &quot;sov-manual: refusing non-loopback bind without SOV_MANUAL_TOKEN &quot;
+            &quot;(gate on a real key, never attendance).&quot;
+        )</code></pre>
+<p><strong>Well built:</strong></p>
+<ul class="good">
+<li>Three-valued validator rows with explicit UNKNOWN when exercise is off.</li>
+<li>Disposable venv copies the repo and scrubs host env prefixes before pip runs.</li>
+<li>Stale README commands become structured conflicts when discovery is non-empty and filters pass.</li>
+<li>Lazy imports keep FastAPI and MCP out of base <code>import sov_manual</code> (test_import_stays_free).</li>
+<li><code>test_surfaces_agree</code> compares selected fields for health, inspect, exercise-off, rules index, and lint—not build, verify, render, plan, or MCP.</li>
+</ul>
+</section>
+
+<section class="card" id="s6"><h2><span class="num">6.</span> Numbers</h2>
+<svg class="chart" viewBox="0 0 420 492" width="100%" height="492" xmlns="http://www.w3.org/2000/svg">
+<text x="0" y="14" class="chart-title">Python modules (26 files, 3226 lines)</text>
+<text x="0" y="39" class="chart-label">exercise.py</text>
+<rect x="118" y="28" width="300" height="14" class="bar"/>
+<text x="424" y="39" class="chart-val">291</text>
+<text x="0" y="57" class="chart-label">package.py</text>
+<rect x="118" y="46" width="269" height="14" class="bar"/>
+<text x="393" y="57" class="chart-val">261</text>
+<text x="0" y="75" class="chart-label">cli.py</text>
+<rect x="118" y="64" width="269" height="14" class="bar"/>
+<text x="393" y="75" class="chart-val">261</text>
+<text x="0" y="93" class="chart-label">draft.py</text>
+<rect x="118" y="82" width="253" height="14" class="bar"/>
+<text x="377" y="93" class="chart-val">246</text>
+<text x="0" y="111" class="chart-label">pdf.py</text>
+<rect x="118" y="100" width="229" height="14" class="bar"/>
+<text x="353" y="111" class="chart-val">223</text>
+<text x="0" y="129" class="chart-label">inspect.py</text>
+<rect x="118" y="118" width="206" height="14" class="bar"/>
+<text x="330" y="129" class="chart-val">200</text>
+<text x="0" y="147" class="chart-label">transcripts.py</text>
+<rect x="118" y="136" width="205" height="14" class="bar"/>
+<text x="329" y="147" class="chart-val">199</text>
+<text x="0" y="165" class="chart-label">engine.py</text>
+<rect x="118" y="154" width="176" height="14" class="bar"/>
+<text x="300" y="165" class="chart-val">171</text>
+<text x="0" y="183" class="chart-label">lint.py</text>
+<rect x="118" y="172" width="154" height="14" class="bar"/>
+<text x="278" y="183" class="chart-val">150</text>
+<text x="0" y="201" class="chart-label">server.py</text>
+<rect x="118" y="190" width="135" height="14" class="bar"/>
+<text x="259" y="201" class="chart-val">131</text>
+<text x="0" y="219" class="chart-label">html.py</text>
+<rect x="118" y="208" width="131" height="14" class="bar"/>
+<text x="255" y="219" class="chart-val">128</text>
+<text x="0" y="237" class="chart-label">rules.py</text>
+<rect x="118" y="226" width="121" height="14" class="bar"/>
+<text x="245" y="237" class="chart-val">118</text>
+<text x="0" y="255" class="chart-label">chapters.py</text>
+<rect x="118" y="244" width="107" height="14" class="bar"/>
+<text x="231" y="255" class="chart-val">104</text>
+<text x="0" y="273" class="chart-label">mcp_server.py</text>
+<rect x="118" y="262" width="106" height="14" class="bar"/>
+<text x="230" y="273" class="chart-val">103</text>
+<text x="0" y="291" class="chart-label">skew.py</text>
+<rect x="118" y="280" width="104" height="14" class="bar"/>
+<text x="228" y="291" class="chart-val">101</text>
+<text x="0" y="309" class="chart-label">webapi/client.py</text>
+<rect x="118" y="298" width="103" height="14" class="bar"/>
+<text x="227" y="309" class="chart-val">100</text>
+<text x="0" y="327" class="chart-label">port.py</text>
+<rect x="118" y="316" width="89" height="14" class="bar"/>
+<text x="213" y="327" class="chart-val">87</text>
+<text x="0" y="345" class="chart-label">replay.py</text>
+<rect x="118" y="334" width="80" height="14" class="bar"/>
+<text x="204" y="345" class="chart-val">78</text>
+<text x="0" y="363" class="chart-label">evidence.py</text>
+<rect x="118" y="352" width="74" height="14" class="bar"/>
+<text x="198" y="363" class="chart-val">72</text>
+<text x="0" y="381" class="chart-label">pin.py</text>
+<rect x="118" y="370" width="67" height="14" class="bar"/>
+<text x="191" y="381" class="chart-val">65</text>
+<text x="0" y="399" class="chart-label">local.py</text>
+<rect x="118" y="388" width="55" height="14" class="bar"/>
+<text x="179" y="399" class="chart-val">54</text>
+<text x="0" y="417" class="chart-label">storyboard.py</text>
+<rect x="118" y="406" width="43" height="14" class="bar"/>
+<text x="167" y="417" class="chart-val">42</text>
+<text x="0" y="435" class="chart-label">errors.py</text>
+<rect x="118" y="424" width="20" height="14" class="bar"/>
+<text x="144" y="435" class="chart-val">20</text>
+<text x="0" y="453" class="chart-label">verdict.py</text>
+<rect x="118" y="442" width="12" height="14" class="bar"/>
+<text x="136" y="453" class="chart-val">12</text>
+<text x="0" y="471" class="chart-label">__init__.py</text>
+<rect x="118" y="460" width="6" height="14" class="bar"/>
+<text x="130" y="471" class="chart-val">6</text>
+<text x="0" y="489" class="chart-label">__main__.py</text>
+<rect x="118" y="478" width="3" height="14" class="bar"/>
+<text x="127" y="489" class="chart-val">3</text>
+</svg>
+<p>Test files: 14 under <code>packages/sov-manual/tests</code>. Pytest collect (workspace sync): <strong>45</strong> tests.</p>
+</section>
+
+<section class="card" id="s7"><h2><span class="num">7.</span> Glossary</h2>
+<dl>
+<dt>Build directory</dt><dd>Folder holding evidence, output, qa, and manual-manifest.json for one manual edition.</dd>
+<dt>ManualPort</dt><dd>Abstract API implemented by LocalManualPort and HttpManualPort.</dd>
+<dt>Product map</dt><dd>JSON inventory of CLI subcommands, conflicts, and jobs from static inspect.</dd>
+<dt>Storyboard</dt><dd>Spread plan in source/manual.yml driving draft sections.</dd>
+<dt>Exercise</dt><dd>Install and run the target product in an isolated workspace; captures runs JSON.</dd>
+<dt>Procedure replay</dt><dd>Re-executes commands written in the Markdown inside that workspace.</dd>
+<dt>Claim ledger</dt><dd>claims.jsonl rows with supported, observed, or unresolved status.</dd>
+<dt>Galaxy lint</dt><dd>Heuristic prose checks (step count, banned filler, stale tokens).</dd>
+<dt>Observed transcript</dt><dd>Terminal stdout captured into screenshots/ and referenced from the book.</dd>
+<dt>completed</dt><dd>Boolean in manual-manifest.json derived from artifacts and validator rows.</dd>
+<dt>verified-draft</dt><dd>Status string hardcoded in the template edition page before lint/replay; glossary defines it as automated checks passed—not a human sign-off and not tied to manifest <code>completed</code>.</dd>
+<dt>Refusal</dt><dd>Structured error with code and remedy; maps to CLI exit codes.</dd>
+<dt>execute_product</dt><dd>Config key off | venv | docker controlling runtime exercise.</dd>
+<dt>Stale command</dt><dd>README token recorded as a conflict when argparse discovery found subcommands, the token is missing from that set, and regex/denylist filters pass.</dd>
+<dt>require_core_replay</dt><dd>From <code>verification.require_core_task_replay</code> when set; otherwise true when <code>execute_product</code> is not <code>off</code>. Gates whether UNKNOWN/failed procedure-replay blocks <code>completed</code>.</dd>
+</dl>
+</section>
+
+</main></div>
+</body>
+</html>

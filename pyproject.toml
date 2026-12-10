@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sov-manual"
+version = "0.2.0"
+description = "Galaxy-84 user's guides and Nova tech-lead architecture companions from pinned repositories"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+license = { text = "Proprietary" }
+classifiers = [
+    "Private :: Do Not Upload",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Operating System :: OS Independent",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.6.0", "pyright>=1.1.380", "complexipy>=1.0"]
+server = ["fastapi>=0.115.0", "uvicorn>=0.30.0"]
+mcp = ["mcp>=1.2.0,<2"]
+render = ["weasyprint>=62"]
+all = ["fastapi>=0.115.0", "uvicorn>=0.30.0", "mcp>=1.2.0,<2", "weasyprint>=62"]
+
+[project.scripts]
+sov-manual = "sov_manual.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["sov_manual*"]
+
+[tool.setuptools.package-data]
+sov_manual = ["style/galaxy-84/*", "style/nova/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E501"]

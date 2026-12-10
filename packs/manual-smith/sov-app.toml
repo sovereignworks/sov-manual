@@ -1,0 +1,31 @@
+schema_version = 1
+
+[app]
+id = "sov-manual"
+name = "Manual Smith (Galaxy-84 & Nova)"
+version = "0.2.0"
+kind = "sov-app"
+pack_dir = "packs/manual-smith"
+ui_resource = "ui://manual-smith/book-card"
+
+[contracts]
+consumes = []
+produces = ["sov.manual.factpack@1", "sov.manual.book@1"]
+
+[scope]
+tool_prefix = "manual."
+prefix = "book:"
+arg_key = "book_slug"
+value_format = "slug"
+scopeless_tools = ["manual.list_books", "manual.extract_factpack", "manual.inspect_repo"]
+
+[widget]
+uri = "ui://manual-smith/book-card"
+allowed_tools = ["manual.list_books"]
+default_scope = "book:inside-sovereignworks"
+
+[[widget.quick_actions]]
+label = "Refresh Manual Catalog"
+tool = "manual.list_books"
+scope = "book:inside-sovereignworks"
+args = {}

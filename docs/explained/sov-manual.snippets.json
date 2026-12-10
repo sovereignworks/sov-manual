@@ -1,0 +1,156 @@
+[
+  {
+    "id": "build-pipeline",
+    "path": "packages/sov-manual/sov_manual/engine.py",
+    "start": 73,
+    "end": 125,
+    "text": "def build(repository: str, *, ref: str | None = None, config: dict | None = None, output: str | None = None) -> dict:\n    info = plan(repository, ref=ref, config=config, output=output)\n    dest = Path(info[\"build_directory\"])\n    product_map = json.loads((dest / \"evidence\" / \"product-map.json\").read_text(encoding=\"utf-8\"))\n    pin = json.loads((dest / \"evidence\" / \"pin.json\").read_text(encoding=\"utf-8\"))\n    board = json.loads((dest / \"source\" / \"manual.yml\").read_text(encoding=\"utf-8\"))\n    source = Path(pin[\"repository\"])\n    summary = exercise_product(source, dest, product_map, config=config)\n    claims = [\n        json.loads(line)\n        for line in (dest / \"evidence\" / \"claims.jsonl\").read_text(encoding=\"utf-8\").splitlines()\n        if line.strip()\n    ]\n    if summary and summary.get(\"ok\"):\n        claims = mark_observed(claims, summary)\n        write_claims(dest, claims)\n        write_transcripts(dest, summary)\n    transcripts = load_transcripts(dest)\n    md = draft_markdown(product_map, board, pin, transcripts=transcripts)\n    write_markdown(dest, product_map, md)\n    publish_screens(dest)\n    write_html(dest, product_map, md)\n    write_pdfs(dest, product_map, md)\n    replay = None\n    if summary and summary.get(\"ok\"):\n        replay = replay_manual(dest, markdown=md, product_map=product_map, summary=summary)\n    elif execute_mode(config) != \"off\":\n        replay = {\n            \"ok\": False,\n            \"failed\": [],\n            \"reason\": (summary or {}).get(\"reason\") or \"exercise failed\",\n            \"taught_count\": 0,\n            \"isolation\": (summary or {}).get(\"isolation\"),\n        }\n        qa = dest / \"qa\"\n        qa.mkdir(parents=True, exist_ok=True)\n        (qa / \"procedure-replay.json\").write_text(\n            json.dumps(replay, indent=2) + \"\\n\", encoding=\"utf-8\"\n        )\n    require = require_core_replay(config)\n    visuals = check_visuals(md, dest, transcripts=transcripts, require=require)\n    lint = lint_build(str(dest))\n    manifest = write_manifest(\n        dest,\n        product_map=product_map,\n        pin=pin,\n        claims=claims,\n        replay=replay,\n        require_replay=require,\n        visuals=visuals,\n        require_visuals=require,\n        lint=lint,\n    )"
+  },
+  {
+    "id": "completed-derived",
+    "path": "packages/sov-manual/sov_manual/package.py",
+    "start": 195,
+    "end": 211,
+    "text": "    def _validator_ok(v: dict) -> bool:\n        if v[\"status\"] == \"passed\":\n            return True\n        if v[\"name\"] == \"procedure-replay\" and not require_replay:\n            return True\n        if v[\"name\"] == \"observed-transcripts\":\n            if v[\"status\"] == \"failed\":\n                return False\n            if v[\"status\"] == \"unknown\" and not require_visuals:\n                return True\n            return v[\"status\"] == \"passed\"\n        if v[\"name\"] == \"galaxy-lint\":\n            return v[\"status\"] != \"failed\"\n        return False\n\n    required_ok = all(_validator_ok(v) for v in validators)\n    completed = bool(required_ok and not missing and not unresolved)"
+  },
+  {
+    "id": "dirty-worktree",
+    "path": "packages/sov-manual/sov_manual/pin.py",
+    "start": 48,
+    "end": 57,
+    "text": "    porcelain = _git([\"status\", \"--porcelain\"], root)\n    dirty_text = porcelain.stdout or \"\"\n    dirty = bool(dirty_text.strip())\n    if dirty and dirty_policy == \"fail\":\n        raise Refusal(\n            \"dirty_worktree\",\n            \"working tree is dirty; refusing to guess which files belong in the manual\",\n            detail=dirty_text.strip()[:2000],\n            remedy=\"Commit or stash, or set source.dirty_worktree to 'record' (not silent).\",\n        )"
+  },
+  {
+    "id": "stale-readme",
+    "path": "packages/sov-manual/sov_manual/inspect.py",
+    "start": 156,
+    "end": 172,
+    "text": "    conflicts = []\n    stale_readme = []\n    for raw, token in readme_tokens:\n        if implemented and token not in implemented and token not in scripts:\n            if token in {name, \"pip\", \"python\", \"install\", \".\", \"git\"}:\n                continue\n            if re.match(r\"^[a-z][a-z0-9-]*$\", token):\n                stale_readme.append(raw)\n                conflicts.append(\n                    {\n                        \"kind\": \"stale_command\",\n                        \"readme\": raw,\n                        \"token\": token,\n                        \"implemented\": sorted(implemented),\n                        \"selected\": sorted(implemented),\n                    }\n                )"
+  },
+  {
+    "id": "stale-skip-cookbook",
+    "path": "packages/sov-manual/sov_manual/draft.py",
+    "start": 178,
+    "end": 183,
+    "text": "    for spread in board[\"spreads\"]:\n        if spread[\"kind\"] != \"cookbook\":\n            continue\n        cmd = spread.get(\"command\")\n        if not cmd or cmd in stale:\n            continue"
+  },
+  {
+    "id": "procedure-replay",
+    "path": "packages/sov-manual/sov_manual/replay.py",
+    "start": 53,
+    "end": 87,
+    "text": "def replay_manual(\n    build_dir: Path,\n    *,\n    markdown: str,\n    product_map: dict,\n    summary: dict,\n) -> dict:\n    scripts = product_map[\"product\"].get(\"entry_points\") or [product_map[\"product\"][\"name\"]]\n    prog = scripts[0]\n    workspace = Path(summary[\"workspace\"])\n    venv = workspace / \".venv\"\n    bin_dir = _venv_bin(venv)\n    tmp = workspace / \".tmp\"\n    env = scrubbed_env(bin_dir, tmp)\n    taught = taught_program_commands(markdown, prog)\n    results = []\n    for args in taught:\n        rec = _run(_product_argv(bin_dir, prog, args), cwd=workspace, env=env, timeout=60)\n        rec[\"taught\"] = f\"{prog} {' '.join(args)}\"\n        rec[\"ok\"] = rec.get(\"exit_code\") == 0\n        results.append(rec)\n    failed = [r for r in results if not r[\"ok\"]]\n    report = {\n        \"program\": prog,\n        \"taught_count\": len(taught),\n        \"ok\": not failed and bool(taught),\n        \"failed\": [r[\"taught\"] for r in failed],\n        \"results\": results,\n        \"isolation\": summary.get(\"isolation\"),\n        \"venv_python\": str(_venv_python(venv)),\n    }\n    qa = build_dir / \"qa\"\n    qa.mkdir(parents=True, exist_ok=True)\n    (qa / \"procedure-replay.json\").write_text(json.dumps(report, indent=2) + \"\\n\", encoding=\"utf-8\")\n    return report"
+  },
+  {
+    "id": "invented-visuals",
+    "path": "packages/sov-manual/sov_manual/transcripts.py",
+    "start": 177,
+    "end": 198,
+    "text": "def check_visuals(\n    markdown: str,\n    build_dir: Path,\n    *,\n    transcripts: dict | None,\n    require: bool,\n) -> dict:\n    invented = invented_image_refs(markdown, build_dir)\n    by_sub = (transcripts or {}).get(\"by_subcommand\") or {}\n    missing = []\n    unmatched = []\n    if require:\n        if not by_sub:\n            missing.append(\"no-transcripts\")\n        for sub, rec in by_sub.items():\n            body = (rec.get(\"stdout\") or \"\").strip()\n            if body and body not in (markdown or \"\"):\n                unmatched.append(sub)\n    ok = not invented and not missing and not unmatched\n    if invented:\n        status = \"failed\"\n        reason = \"invented screenshot or image not captured from the pinned build\""
+  },
+  {
+    "id": "verify-hashes",
+    "path": "packages/sov-manual/sov_manual/package.py",
+    "start": 255,
+    "end": 284,
+    "text": "def verify_manifest(build_dir: Path) -> dict:\n    path = build_dir / \"manual-manifest.json\"\n    if not path.is_file():\n        return {\n            \"ok\": False,\n            \"completed\": False,\n            \"error\": \"missing_manifest\",\n            \"message\": \"manual-manifest.json is absent\",\n        }\n    stored = json.loads(path.read_text(encoding=\"utf-8\"))\n    mismatches = []\n    for art in stored.get(\"artifacts\") or []:\n        p = build_dir / art[\"path\"]\n        present = p.is_file() and p.stat().st_size > 0\n        if art.get(\"required\") and not present:\n            mismatches.append({\"path\": art[\"path\"], \"reason\": \"missing\"})\n            continue\n        if present and art.get(\"sha256\"):\n            now = sha256_file(p)\n            if now != art[\"sha256\"]:\n                mismatches.append({\"path\": art[\"path\"], \"reason\": \"hash_mismatch\"})\n    completed = stored.get(\"completed\") is True and not mismatches\n    # Re-derive: stored completed is untrusted if hashes fail\n    return {\n        \"ok\": not mismatches and stored.get(\"completed\") is True,\n        \"completed\": completed,\n        \"mismatches\": mismatches,\n        \"status\": stored.get(\"manual\", {}).get(\"status\"),\n        \"stored_completed\": stored.get(\"completed\"),\n    }"
+  },
+  {
+    "id": "galaxy-lint-fail",
+    "path": "packages/sov-manual/sov_manual/lint.py",
+    "start": 59,
+    "end": 66,
+    "text": "    if _USE_CMD.search(text):\n        findings.append(\n            {\n                \"level\": \"fail\",\n                \"code\": \"use_subcommand_title\",\n                \"detail\": \"Cookbook titles must be reader jobs, not 'Use inspect'\",\n            }\n        )"
+  },
+  {
+    "id": "manifest-validator-replay",
+    "path": "packages/sov-manual/sov_manual/package.py",
+    "start": 195,
+    "end": 205,
+    "text": "    def _validator_ok(v: dict) -> bool:\n        if v[\"status\"] == \"passed\":\n            return True\n        if v[\"name\"] == \"procedure-replay\" and not require_replay:\n            return True\n        if v[\"name\"] == \"observed-transcripts\":\n            if v[\"status\"] == \"failed\":\n                return False\n            if v[\"status\"] == \"unknown\" and not require_visuals:\n                return True\n            return v[\"status\"] == \"passed\""
+  },
+  {
+    "id": "cli-build-exit",
+    "path": "packages/sov-manual/sov_manual/cli.py",
+    "start": 207,
+    "end": 212,
+    "text": "def cmd_build(args, port=None) -> int:\n    port = port or LocalManualPort()\n    cfg = _merge_execute(_load_config(getattr(args, \"config\", None)), getattr(args, \"execute\", None))\n    body = port.build(args.repository, ref=args.ref, config=cfg, output=args.output)\n    code = EXIT_OK if body.get(\"manifest\", {}).get(\"completed\") else EXIT_PACKAGE\n    return _dump(args, body, code)"
+  },
+  {
+    "id": "port-abc",
+    "path": "packages/sov-manual/sov_manual/port.py",
+    "start": 9,
+    "end": 13,
+    "text": "class ManualPort(ABC):\n    \"\"\"Everything a caller can ask sov-manual to do.\n\n    Library, HTTP, and MCP wrap this ABC. Add a verb here, not on one surface.\n    \"\"\""
+  },
+  {
+    "id": "pin-ref",
+    "path": "packages/sov-manual/sov_manual/pin.py",
+    "start": 38,
+    "end": 46,
+    "text": "    requested = ref or \"HEAD\"\n    rev = _git([\"rev-parse\", requested], root)\n    if rev.returncode != 0:\n        raise Refusal(\n            \"unknown_ref\",\n            f\"cannot resolve ref {requested!r}\",\n            detail=(rev.stderr or \"\").strip(),\n        )\n    sha = rev.stdout.strip()"
+  },
+  {
+    "id": "default-build-dir",
+    "path": "packages/sov-manual/sov_manual/engine.py",
+    "start": 33,
+    "end": 39,
+    "text": "def _build_dir(repository: Path, output: str | None, config: dict | None) -> Path:\n    if output:\n        return Path(output).resolve()\n    out = (_cfg(config).get(\"output\") or {}).get(\"directory\")\n    if out:\n        return Path(out).resolve()\n    return (repository / \"manual-build\").resolve()"
+  },
+  {
+    "id": "write-markdown-chapter",
+    "path": "packages/sov-manual/sov_manual/draft.py",
+    "start": 255,
+    "end": 263,
+    "text": "def write_markdown(build_dir: Path, product_map: dict, text: str) -> Path:\n    out = build_dir / \"output\"\n    out.mkdir(parents=True, exist_ok=True)\n    name = product_map[\"product\"][\"name\"]\n    path = out / f\"{name}-users-guide.md\"\n    path.write_text(text, encoding=\"utf-8\")\n    src = build_dir / \"source\" / \"chapters\"\n    src.mkdir(parents=True, exist_ok=True)\n    (src / \"users-guide.md\").write_text(text, encoding=\"utf-8\")"
+  },
+  {
+    "id": "pdf-screen-truncate",
+    "path": "packages/sov-manual/sov_manual/pdf.py",
+    "start": 82,
+    "end": 87,
+    "text": "    def screen(self, lines: list[str]) -> None:\n        body = lines[:24] or [\"\"]\n        box_h = 14 + 11 * len(body) + 10\n        if self.y - box_h < MARGIN_B + 16:\n            return\n        x0, x1 = MARGIN_L, PAGE_W - MARGIN_R"
+  },
+  {
+    "id": "pdf-tables-skip",
+    "path": "packages/sov-manual/sov_manual/pdf.py",
+    "start": 149,
+    "end": 152,
+    "text": "        elif line.startswith(\"---\") or line.strip() == \"\":\n            page.gap(6)\n        elif line.startswith(\"|\"):\n            continue"
+  },
+  {
+    "id": "questions-all-clear",
+    "path": "packages/sov-manual/sov_manual/inspect.py",
+    "start": 220,
+    "end": 224,
+    "text": "    else:\n        questions.write_text(\n            \"# Questions\\n\\nNo unresolved questions remain after inspection.\\n\",\n            encoding=\"utf-8\",\n        )"
+  },
+  {
+    "id": "require-core-replay",
+    "path": "packages/sov-manual/sov_manual/exercise.py",
+    "start": 77,
+    "end": 81,
+    "text": "def require_core_replay(config: dict | None) -> bool:\n    ver = (config or {}).get(\"verification\") or {}\n    if \"require_core_task_replay\" in ver:\n        return bool(ver[\"require_core_task_replay\"])\n    return execute_mode(config) != \"off\""
+  },
+  {
+    "id": "write-pdfs-weasy",
+    "path": "packages/sov-manual/sov_manual/pdf.py",
+    "start": 236,
+    "end": 255,
+    "text": "def write_pdfs(build_dir: Path, product_map: dict, md: str) -> dict[str, Path]:\n    name = product_map[\"product\"][\"name\"]\n    out = build_dir / \"output\"\n    out.mkdir(parents=True, exist_ok=True)\n    screen = out / f\"{name}-users-guide-screen.pdf\"\n    printp = out / f\"{name}-users-guide-print.pdf\"\n    screen.write_bytes(_pdf_bytes(markdown_to_pages(md, paper=True)))\n    printp.write_bytes(_pdf_bytes(markdown_to_pages(md, paper=False)))\n    try:\n        import weasyprint  # type: ignore  # noqa: F401\n\n        html_path = out / f\"{name}-users-guide.html\"\n        if html_path.exists():\n            from weasyprint import HTML\n\n            HTML(filename=str(html_path)).write_pdf(screen)\n            HTML(filename=str(html_path)).write_pdf(printp)\n    except Exception:\n        pass\n    return {\"screen\": screen, \"print\": printp}"
+  },
+  {
+    "id": "mcp-tools",
+    "path": "packages/sov-manual/sov_manual/mcp_server.py",
+    "start": 28,
+    "end": 40,
+    "text": "    @mcp.tool()\n    def inspect(repository: str, ref: str | None = None, output: str | None = None) -> dict:\n        try:\n            return port.inspect(repository, ref=ref, output=output)\n        except Refusal as exc:\n            return exc.as_dict()\n\n    @mcp.tool()\n    def build(repository: str, ref: str | None = None, output: str | None = None) -> dict:\n        try:\n            return port.build(repository, ref=ref, output=output)\n        except Refusal as exc:\n            return exc.as_dict()"
+  },
+  {
+    "id": "http-bind-token",
+    "path": "packages/sov-manual/sov_manual/server.py",
+    "start": 148,
+    "end": 153,
+    "text": "def serve(host: str = \"127.0.0.1\", port: int = DEFAULT_PORT) -> None:\n    if not _is_loopback(host) and not os.environ.get(\"SOV_MANUAL_TOKEN\"):\n        raise SystemExit(\n            \"sov-manual: refusing non-loopback bind without SOV_MANUAL_TOKEN \"\n            \"(gate on a real key, never attendance).\"\n        )"
+  }
+]
