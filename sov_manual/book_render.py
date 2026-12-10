@@ -48,6 +48,8 @@ _SEARCH_JS = """
 """
 
 _GALAXY_SHELL_EXTRA = """
+* { box-sizing: border-box; }
+code { overflow-wrap: anywhere; }
 .layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); min-height: 100vh; }
 .sidebar {
   position: sticky; top: 0; height: 100vh; overflow-y: auto;
