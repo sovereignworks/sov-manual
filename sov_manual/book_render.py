@@ -120,18 +120,8 @@ def _inline(text: str) -> str:
 
 
 def _render_figure(alt: str, src: str, asset_root: Path | None) -> str:
-    if asset_root and not src.startswith(("http://", "https://", "data:")):
-        disk = (asset_root / src).resolve()
-        try:
-            disk.relative_to(asset_root.resolve())
-        except ValueError:
-            disk = None
-        if disk and disk.suffix.lower() == ".svg" and disk.is_file():
-            svg = disk.read_text(encoding="utf-8").strip()
-            if svg.startswith("<?xml"):
-                svg = svg.split(">", 1)[-1].strip()
-            cap = f"<figcaption>{html.escape(alt)}</figcaption>" if alt else ""
-            return f'<figure class="screen" aria-label="{html.escape(alt)}">{svg}{cap}</figure>'
+    """Render figures via <img> so SVG assets cannot execute embedded scripts (XSS-safe)."""
+    del asset_root
     cap = f"<figcaption>{html.escape(alt)}</figcaption>" if alt else ""
     return (
         f'<figure class="screen"><img src="{html.escape(src)}" alt="{html.escape(alt)}"/>'
@@ -320,6 +310,8 @@ def write_book_bundle(
     assets_dir: Path | None = None,
     verification: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    if profile not in PROFILES:
+        raise ValueError(f"Unsupported profile {profile!r}; expected one of {PROFILES}")
     out = output_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
     if assets_dir and assets_dir.is_dir():

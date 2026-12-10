@@ -14,6 +14,7 @@ from sov_manual.book_render import write_book_bundle
 from sov_manual.drift_verify import verify_markdown_against_factpack
 from sov_manual.local import LocalManualPort
 from sov_manual.nova_extract import extract_factpack
+from sov_manual.verdict import Verdict
 
 _SAFE_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,63}$")
 _SAFE_REPO_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$")
@@ -70,7 +71,8 @@ class ManualSmithApp:
                         "title": data.get("title", mf.parent.name),
                         "profile": data.get("profile", "unknown"),
                         "generated_at": data.get("generated_at", ""),
-                        "verdict": data.get("verification", {}).get("verdict", "VERIFIED"),
+                        "verdict": data.get("verification", {}).get("verdict")
+                        or Verdict.UNKNOWN.value,
                         "html_path": str(mf.parent / "index.html"),
                     }
                 )
@@ -102,43 +104,55 @@ class ManualSmithApp:
         profile: str,
         markdown: str,
         subtitle: str = "",
+        repos: list[str] | None = None,
     ) -> dict[str, Any]:
         if not _SAFE_SLUG_RE.fullmatch(book_slug):
             raise ValueError(f"Invalid book_slug: {book_slug!r}")
+        verification: dict[str, Any] = {"verdict": Verdict.UNKNOWN.value, "ok": False}
+        if repos:
+            verification = self.verify_drift(book_slug=book_slug, markdown=markdown, repos=repos)
+            if verification.get("verdict") == Verdict.FAIL.value:
+                raise ValueError(f"Drift verification failed ({len(verification['drifts'])} drifts)")
         out_dir = (self.library_dir / book_slug).resolve()
         out_dir.relative_to(self.library_dir)
-        result = write_book_bundle(
+        return write_book_bundle(
             markdown,
             output_dir=out_dir,
             slug=book_slug,
             title=title,
             profile=profile,
             subtitle=subtitle,
+            verification=verification,
         )
-        return {**result, "changeset_id": f"book:{book_slug}"}
+
+    def _call_render_book(self, args: dict[str, Any]) -> dict[str, Any]:
+        raw_repos = args.get("repos")
+        repos = list(raw_repos) if isinstance(raw_repos, list) and raw_repos else None
+        return self.render_book(
+            book_slug=str(args.get("book_slug") or ""),
+            title=str(args.get("title") or ""),
+            profile=str(args.get("profile") or "nova"),
+            markdown=str(args.get("markdown") or ""),
+            subtitle=str(args.get("subtitle") or ""),
+            repos=repos,
+        )
 
     def dispatch(self, tool: str, args: dict[str, Any]) -> dict[str, Any]:
-        if tool == "manual.list_books":
-            return self.list_books()
-        if tool == "manual.extract_factpack":
-            return self.extract_factpack(list(args.get("repos") or []))
-        if tool == "manual.inspect_repo":
-            return self.inspect_repo(str(args.get("repo") or ""))
-        if tool == "manual.verify_drift":
-            return self.verify_drift(
-                book_slug=str(args.get("book_slug") or ""),
-                markdown=str(args.get("markdown") or ""),
-                repos=list(args.get("repos") or []),
-            )
-        if tool == "manual.render_book":
-            return self.render_book(
-                book_slug=str(args.get("book_slug") or ""),
-                title=str(args.get("title") or ""),
-                profile=str(args.get("profile") or "nova"),
-                markdown=str(args.get("markdown") or ""),
-                subtitle=str(args.get("subtitle") or ""),
-            )
-        raise ValueError(f"Unknown manual-smith tool: {tool!r}")
+        handlers = {
+            "manual.list_books": lambda a: self.list_books(),
+            "manual.extract_factpack": lambda a: self.extract_factpack(list(a.get("repos") or [])),
+            "manual.inspect_repo": lambda a: self.inspect_repo(str(a.get("repo") or "")),
+            "manual.verify_drift": lambda a: self.verify_drift(
+                book_slug=str(a.get("book_slug") or ""),
+                markdown=str(a.get("markdown") or ""),
+                repos=list(a.get("repos") or []),
+            ),
+            "manual.render_book": self._call_render_book,
+        }
+        fn = handlers.get(tool)
+        if fn is None:
+            raise ValueError(f"Unknown manual-smith tool: {tool!r}")
+        return fn(args)
 
 
 def _run_stdio_loop() -> None:
@@ -150,9 +164,12 @@ def _run_stdio_loop() -> None:
         req_id: Any = None
         try:
             msg = json.loads(line)
+            has_id = "id" in msg
             req_id = msg.get("id")
             method = msg.get("method", "")
             params = msg.get("params") or {}
+            if not has_id:
+                continue
             if method == "initialize":
                 res: Any = {
                     "protocolVersion": "2024-11-05",

@@ -38,7 +38,7 @@ _POLICY_KEY_RE = re.compile(r"^\s*([a-z][a-z0-9_]*\.[a-z][a-z0-9_]*)\s*:\s*([a-z
 def _git_value(repo: Path, args: list[str]) -> str:
     try:
         proc = subprocess.run(
-            ["git", *args],
+            ["git", "-c", "core.fsmonitor=", "--no-optional-locks", *args],
             cwd=repo,
             capture_output=True,
             text=True,
@@ -228,7 +228,11 @@ def _extract_packs(repo_name: str, repo: Path) -> tuple[list[dict[str, Any]], se
     for manifest in sorted(packs_root.glob("*/sov-app.toml")):
         if manifest.is_symlink():
             continue
-        pack_dir = manifest.parent
+        pack_dir = manifest.parent.resolve()
+        try:
+            pack_dir.relative_to(repo)
+        except ValueError:
+            continue
         try:
             data = tomllib.loads(manifest.read_text(encoding="utf-8"))
         except tomllib.TOMLDecodeError:
@@ -245,7 +249,7 @@ def _extract_packs(repo_name: str, repo: Path) -> tuple[list[dict[str, Any]], se
         packs.append(
             {
                 "repo": repo_name,
-                "expert_id": str(app_block.get("name") or pack_dir.name),
+                "expert_id": str(app_block.get("id") or pack_dir.name),
                 "manifest": manifest.relative_to(repo).as_posix(),
                 "consumes": consumes,
                 "produces": produces,

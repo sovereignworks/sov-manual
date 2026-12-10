@@ -9,4 +9,4 @@ rules:
   manual.extract_factpack: allow
   manual.inspect_repo: allow
   manual.verify_drift: allow
-  manual.render_book: reversible_write
+  manual.render_book: confirm

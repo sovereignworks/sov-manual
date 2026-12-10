@@ -9,7 +9,7 @@ from typing import Any
 from sov_manual.verdict import Verdict
 
 _ANCHOR_RE = re.compile(
-    r"`([a-zA-Z0-9_.-]+/[a-zA-Z0-9_./-]+\.(?:py|toml|yaml|yml|json|ts|tsx|js|html|css|sh)):L?(\d+)(?:-\d+)?`"
+    r"`([a-zA-Z0-9_.-]+/[a-zA-Z0-9_./-]+\.(?:py|toml|yaml|yml|json|ts|tsx|js|html|css|sh)):L?(\d+)(?:-L?(\d+))?`"
 )
 _ROUTE_RE = re.compile(r"`(GET|POST|PUT|PATCH|DELETE)\s+(/[a-zA-Z0-9_./{}-]+)`")
 _TOOL_RE = re.compile(r"`((?:codex|cover|publish|sovworks|manual)\.[a-z][a-z0-9_]*)`")
@@ -25,7 +25,6 @@ def _index_factpack(factpack: dict[str, Any]) -> dict[str, Any]:
     repo_roots: dict[str, Path] = {}
     file_lines: dict[str, int] = {}
     routes: set[tuple[str, str]] = set()
-    route_paths: set[str] = set()
     tools: set[str] = set()
     contracts: set[str] = set(factpack.get("contracts", []))
 
@@ -35,9 +34,7 @@ def _index_factpack(factpack: dict[str, Any]) -> dict[str, Any]:
         for f in repo.get("files", []):
             file_lines[f"{rname}/{f['file']}"] = int(f["lines"])
         for r in repo.get("routes", []):
-            np = _norm_route(str(r["path"]))
-            routes.add((str(r["method"]).upper(), np))
-            route_paths.add(np)
+            routes.add((str(r["method"]).upper(), _norm_route(str(r["path"]))))
         for p in repo.get("packs", []):
             for t in p.get("tools", []):
                 tools.add(str(t["name"]))
@@ -46,23 +43,14 @@ def _index_factpack(factpack: dict[str, Any]) -> dict[str, Any]:
         "repo_roots": repo_roots,
         "file_lines": file_lines,
         "routes": routes,
-        "route_paths": route_paths,
         "tools": tools,
         "contracts": contracts,
     }
 
 
-def _check_anchor(citation: str, line_no: int, idx: dict[str, Any]) -> dict[str, str] | None:
+def _resolve_file_lines(citation: str, idx: dict[str, Any]) -> tuple[int | None, str]:
     if citation in idx["file_lines"]:
-        max_lines = idx["file_lines"][citation]
-        if 1 <= line_no <= max_lines:
-            return None
-        return {
-            "kind": "anchor",
-            "citation": f"{citation}:{line_no}",
-            "reason": f"line {line_no} exceeds file length {max_lines}",
-        }
-
+        return int(idx["file_lines"][citation]), ""
     parts = citation.split("/", 1)
     if len(parts) == 2 and parts[0] in idx["repo_roots"]:
         root = idx["repo_roots"][parts[0]].resolve()
@@ -70,43 +58,46 @@ def _check_anchor(citation: str, line_no: int, idx: dict[str, Any]) -> dict[str,
         try:
             disk.relative_to(root)
         except ValueError:
-            return {
-                "kind": "anchor",
-                "citation": f"{citation}:{line_no}",
-                "reason": "path escapes repository root",
-            }
+            return None, "path escapes repository root"
         if disk.is_file():
-            nlines = len(disk.read_text(encoding="utf-8", errors="replace").splitlines())
-            if 1 <= line_no <= max(nlines, 1):
-                return None
-            return {
-                "kind": "anchor",
-                "citation": f"{citation}:{line_no}",
-                "reason": f"line {line_no} exceeds file length {nlines}",
-            }
+            return len(disk.read_text(encoding="utf-8", errors="replace").splitlines()), ""
+    return None, "file not found in factpack or repository root"
 
-    return {
-        "kind": "anchor",
-        "citation": f"{citation}:{line_no}",
-        "reason": "file not found in factpack or repository root",
-    }
+
+def _check_anchor(
+    citation: str, start_line: int, end_line: int | None, idx: dict[str, Any]
+) -> dict[str, str] | None:
+    label = f"{citation}:{start_line}-{end_line}" if end_line is not None else f"{citation}:{start_line}"
+    max_lines, err = _resolve_file_lines(citation, idx)
+    if max_lines is None:
+        return {"kind": "anchor", "citation": label, "reason": err}
+    if start_line < 1 or start_line > max(max_lines, 1):
+        return {
+            "kind": "anchor",
+            "citation": label,
+            "reason": f"line {start_line} exceeds file length {max_lines}",
+        }
+    if end_line is not None and (end_line < start_line or end_line > max(max_lines, 1)):
+        return {
+            "kind": "anchor",
+            "citation": label,
+            "reason": f"end line {end_line} invalid for file length {max_lines}",
+        }
+    return None
 
 
 def _check_routes(routes_found: list[tuple[str, str]], idx: dict[str, Any]) -> list[dict[str, str]]:
     drifts: list[dict[str, str]] = []
     for method, rpath in routes_found:
         np = _norm_route(rpath)
-        if (method, np) in idx["routes"] or np in idx["route_paths"]:
-            continue
-        if any(np.endswith(p) and p != "/" for _, p in idx["routes"]):
-            continue
-        drifts.append(
-            {
-                "kind": "route",
-                "citation": f"{method} {rpath}",
-                "reason": "route not found in extracted FastAPI routes",
-            }
-        )
+        if (method.upper(), np) not in idx["routes"]:
+            drifts.append(
+                {
+                    "kind": "route",
+                    "citation": f"{method} {rpath}",
+                    "reason": "exact (method, path) not found in extracted FastAPI routes",
+                }
+            )
     return drifts
 
 
@@ -124,8 +115,9 @@ def verify_markdown_against_factpack(markdown: str, factpack: dict[str, Any]) ->
     contracts_found = sorted(set(_CONTRACT_RE.findall(markdown)))
 
     drifts: list[dict[str, str]] = []
-    for rel_path, line_str in anchors:
-        err = _check_anchor(rel_path, int(line_str), idx)
+    for rel_path, start_str, end_str in anchors:
+        end_no = int(end_str) if end_str else None
+        err = _check_anchor(rel_path, int(start_str), end_no, idx)
         if err:
             drifts.append(err)
     drifts.extend(_check_routes(routes_found, idx))

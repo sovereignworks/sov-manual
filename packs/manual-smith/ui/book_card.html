@@ -36,7 +36,7 @@ function render(books) {
     left.textContent = b.title + ' (' + b.slug + ')';
     const pill = document.createElement('span');
     pill.className = 'pill ' + (b.profile === 'galaxy-84' ? 'galaxy' : 'nova');
-    pill.textContent = b.profile + ' • ' + (b.verdict || 'VERIFIED');
+    pill.textContent = b.profile + ' • ' + (b.verdict || 'UNKNOWN');
     row.appendChild(left);
     row.appendChild(pill);
     listEl.appendChild(row);

@@ -80,12 +80,14 @@ def test_nova_extract_and_drift_verify_pass_and_fail(tmp_path: Path) -> None:
     assert res_ok["checked"]["total"] == 5
 
     bad_md = (
-        "Bad anchor `sample-app/sample_pkg/api.py:999` and `GET /api/nonexistent` "
+        "Bad anchor `sample-app/sample_pkg/api.py:999` and range `sample-app/sample_pkg/api.py:L1-9999` "
+        "and wrong method `DELETE /api/items` and invented prefix `GET /admin/api/items` "
         "and `codex.missing_tool` and `sov.fake.contract@9`.\n"
     )
     res_fail = verify_markdown_against_factpack(bad_md, fp)
     assert res_fail["verdict"] == "FAIL"
     assert res_fail["ok"] is False
+    assert len(res_fail["drifts"]) == 6
     assert {d["kind"] for d in res_fail["drifts"]} == {"anchor", "route", "tool", "contract"}
 
     res_unk = verify_markdown_against_factpack("# Plain prose with no code citations\n", fp)
@@ -102,6 +104,14 @@ def test_book_render_distinct_profiles_and_manifest(tmp_path: Path) -> None:
     assert "#FCFBF7" in galaxy_html
     assert "#1d4ed8" in nova_html
     assert 'id="book-search"' in nova_html
+
+    with pytest.raises(ValueError, match="Unsupported profile"):
+        write_book_bundle(md, output_dir=tmp_path / "bad", slug="x", title="X", profile="bogus")
+    assert not (tmp_path / "bad").exists()
+
+    svg_html = render_book_html("![Arch](assets/a.svg)\n", title="T", profile="nova")
+    assert '<img src="assets/a.svg"' in svg_html
+    assert "<svg" not in svg_html
 
     bundle = write_book_bundle(
         md, output_dir=tmp_path / "out", slug="test-book", title="Inside Test", profile="nova"
@@ -143,11 +153,26 @@ def test_manual_smith_app_and_cli_json(tmp_path: Path, capsys: pytest.CaptureFix
         },
     )
     assert ren["ok"] is True
-    assert ren["changeset_id"] == "book:sample-nova"
 
     catalog = app.dispatch("manual.list_books", {})
     assert len(catalog["books"]) == 1
     assert catalog["books"][0]["slug"] == "sample-nova"
+    assert catalog["books"][0]["verdict"] == "UNKNOWN"
+
+    ren_verified = app.dispatch(
+        "manual.render_book",
+        {
+            "book_slug": "sample-verified",
+            "title": "Sample Verified",
+            "profile": "nova",
+            "markdown": "See `sample-app/sample_pkg/api.py:8` and `codex.list_items`.\n",
+            "repos": ["sample-app"],
+        },
+    )
+    assert ren_verified["ok"] is True
+    catalog2 = app.dispatch("manual.list_books", {})
+    by_slug = {b["slug"]: b for b in catalog2["books"]}
+    assert by_slug["sample-verified"]["verdict"] == "PASS"
 
     fp_file = tmp_path / "fp.json"
     md_file = tmp_path / "guide.md"
