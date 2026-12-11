@@ -44,7 +44,70 @@ _SEARCH_JS = """
     });
     meta.textContent = shown + ' section' + (shown === 1 ? '' : 's') + ' matched';
   });
+  const lb = document.getElementById('screen-lightbox');
+  const lbImg = document.getElementById('screen-lightbox-img');
+  const lbCap = document.getElementById('screen-lightbox-cap');
+  const lbClose = document.getElementById('screen-lightbox-close');
+  let lastTrigger = null;
+  function closeLb() {
+    if (!lb || lb.classList.contains('hidden')) return;
+    lb.classList.add('hidden');
+    lb.setAttribute('aria-hidden', 'true');
+    document.body.style.overflow = '';
+    if (lastTrigger && typeof lastTrigger.focus === 'function') lastTrigger.focus();
+  }
+  function openLb(btn) {
+    const img = btn.querySelector('img');
+    if (!lb || !lbImg || !img) return;
+    lastTrigger = btn;
+    lbImg.src = img.currentSrc || img.src;
+    lbImg.alt = img.alt || '';
+    if (lbCap) lbCap.textContent = img.alt || '';
+    lb.classList.remove('hidden');
+    lb.setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+    if (lbClose) lbClose.focus();
+  }
+  document.querySelectorAll('.screen-zoom-btn').forEach(btn => {
+    btn.addEventListener('click', () => openLb(btn));
+  });
+  if (lbClose) lbClose.addEventListener('click', closeLb);
+  if (lb) lb.addEventListener('click', e => { if (e.target === lb) closeLb(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLb(); });
 })();
+"""
+
+_LIGHTBOX_CSS = """
+.screen-zoom-btn {
+  display: block; width: 100%; padding: 0; border: none; background: transparent;
+  cursor: zoom-in; position: relative; text-align: left;
+}
+.screen-zoom-btn img { display: block; width: 100%; height: auto; border-radius: 6px; transition: opacity 0.15s ease; }
+.screen-zoom-btn:hover img, .screen-zoom-btn:focus-visible img { opacity: 0.94; }
+.screen-zoom-btn:focus-visible { outline: 2px solid #2563EB; outline-offset: 3px; border-radius: 6px; }
+.zoom-hint {
+  position: absolute; right: 10px; bottom: 10px; padding: 3px 9px; border-radius: 999px;
+  background: rgba(15, 17, 23, 0.72); color: #fff; font-size: 11px; font-weight: 500;
+  pointer-events: none; letter-spacing: 0.02em;
+}
+.screen-lightbox {
+  position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 12px; padding: 20px;
+  background: rgba(15, 17, 23, 0.88); backdrop-filter: blur(6px);
+}
+.screen-lightbox.hidden { display: none !important; }
+.screen-lightbox-close {
+  position: fixed; top: 16px; right: 20px; padding: 7px 14px; border-radius: 999px;
+  border: 1px solid rgba(255,255,255,0.28); background: rgba(15,17,23,0.85); color: #fff;
+  font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.screen-lightbox-close:hover { background: rgba(255,255,255,0.18); }
+.screen-lightbox img {
+  max-width: 94vw; max-height: 84vh; width: auto; height: auto; object-fit: contain;
+  border-radius: 8px; box-shadow: 0 20px 60px rgba(0,0,0,0.55); background: #fff;
+}
+.screen-lightbox-cap { color: #E5E7EB; font-size: 13px; text-align: center; max-width: 80ch; }
+@media print { .zoom-hint, .screen-lightbox { display: none !important; } }
 """
 
 _GALAXY_SHELL_EXTRA = """
@@ -94,7 +157,8 @@ def _load_css(profile: str) -> str:
     except Exception:
         p = Path(__file__).resolve().parent / "style" / profile / fname
         base = p.read_text(encoding="utf-8") if p.exists() else ""
-    return base if profile == "nova" else (base + "\n" + _GALAXY_SHELL_EXTRA)
+    base_css = base if profile == "nova" else (base + "\n" + _GALAXY_SHELL_EXTRA)
+    return base_css + "\n" + _LIGHTBOX_CSS
 
 
 def _slugify(text: str, used: set[str]) -> str:
@@ -122,12 +186,17 @@ def _inline(text: str) -> str:
 
 
 def _render_figure(alt: str, src: str, asset_root: Path | None) -> str:
-    """Render figures via <img> so SVG assets cannot execute embedded scripts (XSS-safe)."""
+    """Render figures via <img> inside a zoom button so SVG assets cannot execute scripts (XSS-safe)."""
     del asset_root
-    cap = f"<figcaption>{html.escape(alt)}</figcaption>" if alt else ""
+    esc_alt = html.escape(alt)
+    cap = f"<figcaption>{esc_alt}</figcaption>" if alt else ""
+    aria = f'Zoom image: {esc_alt}' if alt else "Zoom image"
     return (
-        f'<figure class="screen"><img src="{html.escape(src)}" alt="{html.escape(alt)}"/>'
-        f"{cap}</figure>"
+        f'<figure class="screen">'
+        f'<button type="button" class="screen-zoom-btn" aria-label="{aria}">'
+        f'<img src="{html.escape(src)}" alt="{esc_alt}"/>'
+        '<span class="zoom-hint" aria-hidden="true">Click to zoom</span>'
+        f"</button>{cap}</figure>"
     )
 
 
@@ -291,6 +360,11 @@ def render_book_html(
         f'<div class="badge-bar">{badge_html}</div>'
         f"{cards_html}"
         "</main></div>"
+        '<div id="screen-lightbox" class="screen-lightbox hidden" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Zoomed screenshot">'
+        '<button id="screen-lightbox-close" class="screen-lightbox-close" type="button">Close (Esc)</button>'
+        '<img id="screen-lightbox-img" src="" alt=""/>'
+        '<div id="screen-lightbox-cap" class="screen-lightbox-cap"></div>'
+        "</div>"
         f"<script>{_SEARCH_JS}</script>"
         "</body></html>\n"
     )

@@ -208,3 +208,18 @@ def test_manual_smith_app_and_cli_json(tmp_path: Path, capsys: pytest.CaptureFix
     )
     out_book = json.loads(capsys.readouterr().out)
     assert out_book["ok"] is True
+
+
+def test_book_render_includes_click_to_zoom_lightbox_for_both_profiles() -> None:
+    from sov_manual.book_render import render_book_html
+
+    md = "# Tour\n\n![Desktop dashboard screenshot](assets/dash.png)\n"
+    for profile in ("galaxy-84", "nova"):
+        doc = render_book_html(md, title="Tour Book", profile=profile)
+        assert 'class="screen-zoom-btn"' in doc
+        assert 'id="screen-lightbox"' in doc
+        assert 'aria-modal="true"' in doc
+        assert 'src="assets/dash.png"' in doc
+        assert "Click to zoom" in doc
+        assert "openLb(btn)" in doc
+
