@@ -12,6 +12,8 @@ NEW_MODULES = (
     "sov_manual/drift_verify.py",
     "sov_manual/book_render.py",
     "sov_manual/sov_app.py",
+    "sov_manual/demo_render.py",
+    "sov_manual/demo_runner.py",
 )
 
 
