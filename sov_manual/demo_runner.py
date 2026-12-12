@@ -135,16 +135,38 @@ def _act_uncheck(page: Any, _a: dict[str, Any], _u: str, sel: str, timeout: int)
 
 
 def _act_wait_text(page: Any, action: dict[str, Any], _u: str, _s: str, timeout: int) -> None:
-    needle = json.dumps(str(action.get("text") or ""))
-    page.wait_for_function(f"document.body.innerText.includes({needle})", timeout=timeout)
+    page.get_by_text(str(action.get("text") or ""), exact=False).first.wait_for(
+        state="visible", timeout=timeout
+    )
+
+
+def _act_click_nth(page: Any, action: dict[str, Any], _u: str, sel: str, timeout: int) -> None:
+    loc = page.locator(sel).nth(int(action.get("index", 0)))
+    loc.wait_for(state="visible", timeout=timeout)
+    loc.click(timeout=timeout)
+
+
+def _act_fill_nth(page: Any, action: dict[str, Any], _u: str, sel: str, timeout: int) -> None:
+    loc = page.locator(sel).nth(int(action.get("index", 0)))
+    loc.wait_for(state="visible", timeout=timeout)
+    loc.fill(str(action.get("value") or ""), timeout=timeout)
+
+
+def _act_check_nth(page: Any, action: dict[str, Any], _u: str, sel: str, timeout: int) -> None:
+    loc = page.locator(sel).nth(int(action.get("index", 0)))
+    loc.wait_for(state="visible", timeout=timeout)
+    loc.check(timeout=timeout)
 
 
 _ACTION_HANDLERS: dict[str, Any] = {
     "goto": _act_goto,
     "click": _act_click,
+    "click_nth": _act_click_nth,
     "fill": _act_fill,
+    "fill_nth": _act_fill_nth,
     "select": _act_select,
     "check": _act_check,
+    "check_nth": _act_check_nth,
     "uncheck": _act_uncheck,
     "press": lambda p, a, _u, s, t: p.press(s, str(a.get("key") or "Enter"), timeout=t),
     "wait_selector": lambda p, a, _u, s, t: p.wait_for_selector(s, state=str(a.get("state") or "visible"), timeout=t),
@@ -152,7 +174,7 @@ _ACTION_HANDLERS: dict[str, Any] = {
     "wait_text": _act_wait_text,
     "wait_ms": lambda p, a, _u, _s, _t: p.wait_for_timeout(int(a.get("ms", 500))),
     "eval": lambda p, a, _u, _s, _t: p.evaluate(str(a.get("script") or "")),
-    "scroll_top": lambda p, _a, _u, _s, _t: p.evaluate("window.scrollTo(0, 0)"),
+    "scroll_top": lambda p, _a, _u, _s, _t: p.evaluate("() => window.scrollTo(0, 0)"),
 }
 
 
@@ -199,7 +221,7 @@ def _verify_step(
             raise AssertionError(f"Missing expected text {txt!r} at step '{step_id}'")
     if not step.get("assert_no_overflow", True):
         return 0
-    return int(bool(page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1")))
+    return int(bool(page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")))
 
 
 def _run_single_step(

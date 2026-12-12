@@ -133,7 +133,7 @@ def test_run_action_dispatch_and_refusal() -> None:
     _run_action(fp, {"type": "scroll_top"}, "http://127.0.0.1:9999")
     assert calls[0] == ("goto", "http://127.0.0.1:9999/home")
     assert ("click", "#go") in calls
-    assert ("eval", "window.scrollTo(0, 0)") in calls
+    assert ("eval", "() => window.scrollTo(0, 0)") in calls
 
     with pytest.raises(ValueError, match="unsupported_demo_action"):
         _run_action(fp, {"type": "teleport"}, "http://127.0.0.1:9999")
