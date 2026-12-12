@@ -49,21 +49,28 @@ def _wait_health(url: str, timeout_s: float = 25.0) -> None:
     raise RuntimeError(f"demo_target_unready:{url}:{last_err}")
 
 
-def _terminate_proc(proc: subprocess.Popen[Any]) -> None:
-    if proc.poll() is not None:
-        return
+def _pgroup_alive(pgid: int) -> bool:
     try:
-        os.killpg(proc.pid, signal.SIGTERM)
+        os.killpg(pgid, 0)
+        return True
     except ProcessLookupError:
-        return
+        return False
+
+
+def _terminate_proc(proc: subprocess.Popen[Any]) -> None:
+    pgid = proc.pid
+    try:
+        os.killpg(pgid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
     for _ in range(25):
-        if proc.poll() is not None:
+        if proc.poll() is not None and not _pgroup_alive(pgid):
             return
         time.sleep(0.1)
     try:
-        os.killpg(proc.pid, signal.SIGKILL)
+        os.killpg(pgid, signal.SIGKILL)
     except ProcessLookupError:
-        return
+        pass
     try:
         proc.wait(timeout=3.0)
     except subprocess.TimeoutExpired:
@@ -221,7 +228,9 @@ def _verify_step(
             raise AssertionError(f"Missing expected text {txt!r} at step '{step_id}'")
     if not step.get("assert_no_overflow", True):
         return 0
-    return int(bool(page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1")))
+    if page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 1"):
+        raise AssertionError(f"Horizontal overflow detected at step '{step_id}'")
+    return 0
 
 
 def _run_single_step(
@@ -389,7 +398,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     if args.cmd == "render":
         manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
-        out = render_demo_bundle(manifest, args.out)
+        out = render_demo_bundle(manifest, args.out, src_dir=args.manifest.resolve().parent)
         print(str(out))
         return 0
     sb = json.loads(args.storyboard.read_text(encoding="utf-8"))
@@ -398,7 +407,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(manifest, indent=2))
     else:
         print(f"sov-demo OK: {len(manifest['steps'])} steps -> {args.out / 'index.html'}")
-    return 0
+    return 0 if (manifest.get("qa") or {}).get("passed") else 1
 
 
 if __name__ == "__main__":

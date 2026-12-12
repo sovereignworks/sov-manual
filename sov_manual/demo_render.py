@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import shutil
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -177,9 +178,27 @@ def _video_pane_html(manifest: dict[str, Any]) -> tuple[str, str]:
     return tab_btn, pane
 
 
-def render_demo_bundle(manifest: dict[str, Any], out_dir: Path) -> Path:
+def _copy_demo_media(manifest: dict[str, Any], src_dir: Path | None, out_dir: Path) -> None:
+    if src_dir is None or src_dir.resolve() == out_dir.resolve():
+        return
+    rels = [str(manifest.get("video_webm") or ""), str(manifest.get("video_mp4") or "")]
+    rels.extend(str(s.get("screenshot") or "") for s in manifest.get("steps") or [])
+    for rel in rels:
+        if not rel or Path(rel).is_absolute():
+            continue
+        src = (src_dir / rel).resolve()
+        if src.is_file() and src.is_relative_to(src_dir.resolve()):
+            dst = out_dir / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+
+
+def render_demo_bundle(
+    manifest: dict[str, Any], out_dir: Path, *, src_dir: Path | None = None
+) -> Path:
     """Render a standalone phone-friendly HTML5 Video + Interactive Slideshow page."""
     out_dir.mkdir(parents=True, exist_ok=True)
+    _copy_demo_media(manifest, src_dir, out_dir)
     steps = list(manifest.get("steps") or [])
     qa = manifest.get("qa") or {}
     vid_tab, vid_pane = _video_pane_html(manifest)

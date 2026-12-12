@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from sov_manual.demo_render import compile_demo_to_manual, render_demo_bundle
-from sov_manual.demo_runner import _managed_target, _run_action, main
+from sov_manual.demo_runner import _managed_target, _run_action, _terminate_proc, _verify_step, main
 
 
 def test_render_demo_bundle_and_compile_to_manual(tmp_path: Path) -> None:
@@ -67,10 +67,13 @@ def test_render_demo_bundle_and_compile_to_manual(tmp_path: Path) -> None:
     assert "/codex-guide/" in html
     assert json.loads((demo_dir / "manifest.json").read_text(encoding="utf-8"))["app_name"] == "infinite-codex"
 
-    # CLI re-render works cleanly from manifest.json
+    # CLI re-render into a separate directory MUST copy media assets cleanly
     rerender_dir = tmp_path / "rerender"
     assert main(["render", str(demo_dir / "manifest.json"), "--out", str(rerender_dir)]) == 0
     assert (rerender_dir / "index.html").is_file()
+    assert (rerender_dir / "demo.webm").is_file()
+    assert (rerender_dir / "steps" / "01_home.png").is_file()
+    assert (rerender_dir / "steps" / "02_draft.png").is_file()
 
     # Bridge to Galaxy-84 illustrated manual
     manual_dir = tmp_path / "manual_out"
@@ -137,3 +140,44 @@ def test_run_action_dispatch_and_refusal() -> None:
 
     with pytest.raises(ValueError, match="unsupported_demo_action"):
         _run_action(fp, {"type": "teleport"}, "http://127.0.0.1:9999")
+
+
+def test_overflow_fails_closed_and_pgroup_kills_sigterm_ignoring_child(tmp_path: Path) -> None:
+    import os
+    import subprocess
+    import time
+
+    class OverflowPage:
+        def inner_text(self, _sel: str) -> str:
+            return ""
+
+        def evaluate(self, _script: str) -> bool:
+            return True
+
+    with pytest.raises(AssertionError, match="Horizontal overflow"):
+        _verify_step(OverflowPage(), {"assert_no_overflow": True}, "wide", [])
+
+    pid_file = tmp_path / "child.pid"
+    leader_code = (
+        "import os, signal, subprocess, sys, time; "
+        f"c = subprocess.Popen([sys.executable, '-c', 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)']); "
+        f"open({str(pid_file)!r}, 'w').write(str(c.pid)); "
+        "time.sleep(60)"
+    )
+    proc = subprocess.Popen([sys.executable, "-c", leader_code], start_new_session=True)
+    for _ in range(50):
+        if pid_file.is_file() and pid_file.read_text().strip().isdigit():
+            break
+        time.sleep(0.05)
+    child_pid = int(pid_file.read_text().strip())
+    _terminate_proc(proc)
+    # Wait briefly for kernel to reap SIGKILLed child
+    dead = False
+    for _ in range(30):
+        try:
+            os.kill(child_pid, 0)
+        except ProcessLookupError:
+            dead = True
+            break
+        time.sleep(0.05)
+    assert dead, f"SIGTERM-ignoring descendant {child_pid} survived _terminate_proc"
